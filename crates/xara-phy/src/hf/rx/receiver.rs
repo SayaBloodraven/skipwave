@@ -61,6 +61,9 @@ pub struct Decoded {
     pub afc_res: f64,
     pub iterations: usize,
     pub metric: f64,
+    /// Some of the frame's received symbols, for the constellation display.
+    pub points: Vec<[f32; 2]>,
+    pub shape: super::Shape,
 }
 
 #[derive(Clone, Debug)]

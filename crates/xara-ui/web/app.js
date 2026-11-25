@@ -96,6 +96,10 @@ function handle(m) {
     case "trace":
       log.add({ ts: m.ts, cls: "trace", text: m.text, level: 2 });
       break;
+    case "constellation":
+      cst = { ok: m.ok, shape: m.shape, from: m.from, p: m.p, ts: m.ts };
+      drawCst();
+      break;
     case "monitor":
       mlog.add({ ts: m.ts, cls: m.rec.t, text: `${m.bw}  ${m.text}`, level: MONITOR_EVENTS.has(m.rec.t) ? 0 : 1 });
       break;
@@ -251,9 +255,60 @@ function addSn(ts, sn) {
   while (snPoints.length && snPoints[0].ts < ts - SN_WINDOW) snPoints.shift();
 }
 
+// The last received data frame's symbols, drawn as VARA does: two bands for FSK, two
+// blobs on a diagonal for BPSK, four squares for QPSK, a grid for QAM; green if it
+// decoded, red if not.
+let cst = null;
+const CST_RANGE = 1.5;
+
+function drawCst() {
+  const c = $("cst");
+  const dpr = window.devicePixelRatio || 1;
+  const w = c.clientWidth, h = c.clientHeight;
+  if (!w || !h) return;
+  if (c.width !== Math.round(w * dpr) || c.height !== Math.round(h * dpr)) {
+    c.width = Math.round(w * dpr);
+    c.height = Math.round(h * dpr);
+  }
+  const g = c.getContext("2d");
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.clearRect(0, 0, w, h);
+  const css = getComputedStyle(document.documentElement);
+  // FSK: a line between the two bands. BPSK: a diagonal between its two points, which are
+  // turned 45 degrees to lie across it. Otherwise a cross through the centre.
+  const shape = cst ? cst.shape : "grid";
+  g.strokeStyle = css.getPropertyValue("--accent");
+  g.lineWidth = 1;
+  g.beginPath();
+  if (shape === "pair") {
+    g.moveTo(0, h);
+    g.lineTo(w, 0);
+  } else {
+    g.moveTo(0, h / 2 + 0.5);
+    g.lineTo(w, h / 2 + 0.5);
+  }
+  if (shape === "grid") {
+    g.moveTo(w / 2 + 0.5, 0);
+    g.lineTo(w / 2 + 0.5, h);
+  }
+  g.stroke();
+  $("cst-state").textContent = cst ? `${cst.from ? cst.from + " · " : ""}${cst.ok ? "decoded" : "failed"}` : "";
+  if (!cst) return;
+  g.fillStyle = css.getPropertyValue(cst.ok ? "--good" : "--bad");
+  const sx = w / (2 * CST_RANGE), sy = h / (2 * CST_RANGE);
+  const r = Math.SQRT1_2 / 100;
+  for (let i = 0; i + 1 < cst.p.length; i += 2) {
+    let px = cst.p[i] / 100, py = cst.p[i + 1] / 100;
+    if (shape === "pair") [px, py] = [(cst.p[i] + cst.p[i + 1]) * r, (cst.p[i + 1] - cst.p[i]) * r];
+    const x = w / 2 + px * sx, y = h / 2 - py * sy;
+    g.fillRect(x - 1, y - 1, 2.5, 2.5);
+  }
+}
+
 function drawSn() {
   lineChart($("sn-chart"), snPoints, latestTs, SN_WINDOW, -10, 30);
 }
 
-window.addEventListener("resize", drawSn);
+window.addEventListener("resize", () => { drawSn(); drawCst(); });
+drawCst();
 wf.drawAxis();

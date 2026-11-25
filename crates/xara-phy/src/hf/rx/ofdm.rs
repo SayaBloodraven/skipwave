@@ -391,6 +391,7 @@ impl OfdmEngine {
         let cst = constellation(self.l.bps);
         let mut llr = Vec::with_capacity(self.l.n() as usize);
         let df_tot;
+        let points;
         if !self.qam {
             let r = unit(s.conj());
             let mut d = eq::diff(&c, self.nsy, self.nb, r);
@@ -400,6 +401,11 @@ impl OfdmEngine {
                     (3..=self.spf).filter(|&s| !self.map[bi][s - 2]).map(|s| d[s - 3][bi]).collect();
                 soft_bits(&obs, cst, nvar, &mut llr);
             }
+            let seen: Vec<Complex64> = (0..self.nb)
+                .flat_map(|bi| (3..=self.spf).filter(move |&s| !self.map[bi][s - 2]).map(move |s| (s, bi)))
+                .map(|(s, bi)| d[s - 3][bi])
+                .collect();
+            points = super::psk_points(&seen, self.l.bps);
             df_tot = df - r.arg() / w;
         } else {
             let v: Complex64 = self.qam_pilots.iter().map(|p| c[p.s - 2][p.b].conj() * c[p.s - 2 + PP][p.b]).sum();
@@ -417,6 +423,7 @@ impl OfdmEngine {
                     e.push(c[s - 2][bi], s as f64, &ps, &hp);
                 }
             }
+            points = super::iq_points(e.points());
             e.llrs(cst, 1e-3, &mut llr);
         }
         let out = dec.decode(self.record, &llr);
@@ -434,6 +441,8 @@ impl OfdmEngine {
             afc_res: df_tot,
             iterations: out.iterations,
             metric: coh,
+            shape: if self.l.bps == 1 { super::Shape::Pair } else { super::Shape::Grid },
+            points,
         })
     }
 }

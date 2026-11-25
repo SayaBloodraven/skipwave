@@ -245,6 +245,13 @@ impl Station {
                 }
                 let was = self.c.session.state();
                 let decoded = t.ok();
+                let got: Vec<_> = t.frames.iter().filter(|f| !f.missing && !f.frame.points.is_empty()).collect();
+                if !got.is_empty() {
+                    let ok = got.iter().all(|f| f.frame.ok);
+                    let points = got.iter().flat_map(|f| f.frame.points.iter().copied()).collect();
+                    let shape = got[0].frame.shape.name();
+                    self.c.reports.push_back(Report::Constellation { ok, shape, points });
+                }
                 if was == State::Receiving && decoded.len() == 2 && decoded[0] {
                     self.report_bitrate(t.record, false);
                 }

@@ -395,7 +395,7 @@ fn hub(mut src: impl Source, mut controls: Option<Box<dyn Controls>>, info: Info
             next = now + TICK;
         }
         let mut batch = src.events();
-        history.extend(batch.iter().cloned());
+        history.extend(batch.iter().filter(|m| !m.starts_with(r#"{"t":"constellation""#)).cloned());
         let excess = history.len().saturating_sub(HISTORY);
         history.drain(..excess);
         batch.extend(src.status());

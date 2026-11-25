@@ -263,10 +263,14 @@ impl PskEngine {
         let nvar = dpsk_nvar(&mut ds, 0.0, marks);
         let cst = constellation(self.l.bps);
         let mut llr = Vec::with_capacity(self.l.n() as usize);
+        let mut seen = Vec::new();
         for (c, d) in self.carriers.iter().zip(&ds) {
             let obs: Vec<Complex64> = c.data_all.iter().map(|&s| d[s - 1]).collect();
             soft_bits(&obs, cst, nvar, &mut llr);
+            seen.extend(obs);
         }
+        let points = super::psk_points(&seen, self.l.bps);
+        let shape = if self.l.bps == 1 { super::Shape::Pair } else { super::Shape::Grid };
         let out = dec.decode(self.record, &llr);
         let raw = self.raw_snr(&z);
         Some(Decoded {
@@ -282,6 +286,8 @@ impl PskEngine {
             afc_res: df_tot,
             iterations: out.iterations,
             metric: cands[i].0,
+            points,
+            shape,
         })
     }
 }

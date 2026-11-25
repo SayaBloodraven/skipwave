@@ -236,6 +236,8 @@ impl FskEngine {
             afc_res: sh,
             iterations: out.iterations,
             metric,
+            points: super::band_points(&llr),
+            shape: super::Shape::Bands,
         })
     }
 }

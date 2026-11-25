@@ -14,7 +14,7 @@ use std::thread::{self, JoinHandle};
 
 use super::record::{Body, Record};
 use super::ui::Heard;
-use super::{Line, Monitor, MonitorOpts};
+use super::{Line, Monitor, MonitorOpts, Seen};
 use crate::audio::{BLOCK, RATE};
 use crate::lock;
 use xara_phy::call::call_hash;
@@ -65,6 +65,8 @@ struct Out {
     /// text heard in the clear (CQs, callers' headers, beacons, link text) is hashed the same
     /// way, so a hash can be shown as the call once that call has been heard anywhere.
     calls: HashMap<u32, String>,
+    /// The latest transmission any decoder read, for the constellation display.
+    seen: Option<(Bandwidth, Seen)>,
 }
 
 /// Whether `s` looks like an amateur call: letters and digits, a digit inside, a letter last.
@@ -276,6 +278,8 @@ pub struct Drained {
     pub heard: Option<String>,
     /// Milliseconds of audio dropped because the decoders fell behind.
     pub dropped_ms: u64,
+    /// The latest transmission read, with the bandwidth of the decoder that read it.
+    pub seen: Option<(Bandwidth, Seen)>,
 }
 
 pub struct LiveMonitor {
@@ -344,7 +348,7 @@ impl LiveMonitor {
     pub fn drain(&mut self) -> Drained {
         let mut o = lock(&self.out);
         let heard = std::mem::take(&mut o.heard_changed).then(|| o.heard.json());
-        let d = Drained { lines: o.lines.drain(..).collect(), heard, dropped_ms: self.dropped };
+        let d = Drained { lines: o.lines.drain(..).collect(), heard, dropped_ms: self.dropped, seen: o.seen.take() };
         drop(o);
         self.dropped = 0;
         d
@@ -371,6 +375,9 @@ fn decode(mut m: Monitor, rx: &Receiver<Vec<f64>>, out: &Mutex<Out>) {
             m.feed(c);
         }
         let mut o = None;
+        if let Some(s) = m.seen.take() {
+            o.get_or_insert_with(|| lock(out)).seen = Some((bw, s));
+        }
         while let Some(l) = m.pop() {
             o.get_or_insert_with(|| lock(out)).take(bw, l);
         }

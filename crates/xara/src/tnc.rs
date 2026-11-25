@@ -297,6 +297,15 @@ impl<M: Modem> Tnc<M> {
         if let (Some(json), Some(t)) = (d.heard, &self.telemetry) {
             t.update(|s| s.heard = Some(json));
         }
+        // Other stations' frames, as VARA draws everything it hears; in a link, only the
+        // link's own frames are drawn.
+        if let Some((bw, s)) = d.seen.filter(|_| self.station.idle()) {
+            let from = match s.call {
+                Some(c) => format!("{} · {c}", bw.hz()),
+                None => bw.hz().to_string(),
+            };
+            self.emit(|| Event::Constellation { ok: s.ok, shape: s.shape, points: s.points, from });
+        }
     }
 
     fn echo(&self, s: &str) {
@@ -517,6 +526,9 @@ impl<M: Modem> Tnc<M> {
                     if let Some(k) = &self.kiss {
                         k.send(cmd.byte(), &data);
                     }
+                }
+                Report::Constellation { ok, shape, points } => {
+                    self.emit(|| Event::Constellation { ok, shape, points, from: String::new() })
                 }
                 Report::Bitrate { level, bps, tx, modulation } => {
                     if let Some(t) = &self.telemetry {

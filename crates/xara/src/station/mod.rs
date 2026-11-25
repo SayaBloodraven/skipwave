@@ -37,12 +37,25 @@ impl Default for Options {
 pub enum Report {
     Host(HostEvent),
     Ptt(bool),
-    Bitrate { level: usize, bps: u32, tx: bool, modulation: String },
+    Bitrate {
+        level: usize,
+        bps: u32,
+        tx: bool,
+        modulation: String,
+    },
     Busy(bool),
     UnencryptedLink,
     Trace(String),
     Line(String),
     Kiss(Command, Vec<u8>),
+    /// A link's data frame was received: some of its symbols, for the constellation display,
+    /// and whether it decoded.
+    Constellation {
+        ok: bool,
+        /// How to draw it: "bands" (FSK), "pair" (BPSK) or "grid" (QPSK and up).
+        shape: &'static str,
+        points: Vec<[f32; 2]>,
+    },
 }
 
 pub trait HostConfig: Clone {

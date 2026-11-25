@@ -34,6 +34,7 @@ fn the_built_in_monitor_follows_a_500_hz_link() {
         got.lines.extend(d.lines);
         got.heard = d.heard.or(got.heard.take());
         got.dropped_ms += d.dropped_ms;
+        got.seen = d.seen.or(got.seen.take());
     };
     let linked = |l: &air::Air<Station, 2>| {
         l.events.iter().all(|e| e.iter().any(|(_, r)| matches!(r, Report::Host(HostEvent::Connected { .. }))))
@@ -79,6 +80,10 @@ fn the_built_in_monitor_follows_a_500_hz_link() {
     );
     assert!(got.heard.as_deref().is_some_and(|h| h.contains("N0CALL")), "{:?}", got.heard);
     assert_eq!(got.dropped_ms, 0, "fed waiting, nothing is dropped");
+    // Its frames are drawn on the constellation display too, as VARA draws all it hears.
+    let (bw, seen) = got.seen.expect("a transmission for the constellation display");
+    assert_eq!(bw, Bandwidth::Hz500);
+    assert!(seen.points.len() >= 50, "{} points", seen.points.len());
 }
 
 /// A beacon is a broadcast: the monitor's broadcast receiver reads it, and its link receiver,

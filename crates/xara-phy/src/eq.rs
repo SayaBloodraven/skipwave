@@ -31,6 +31,11 @@ pub(crate) struct Eq {
 }
 
 impl Eq {
+    /// The equalised symbols pushed so far.
+    pub fn points(&self) -> &[Complex64] {
+        &self.zs
+    }
+
     pub fn push(&mut self, y: Complex64, x: f64, xs: &[usize], ys: &[Complex64]) {
         let h = interp(x, xs, ys);
         let z = y / h;

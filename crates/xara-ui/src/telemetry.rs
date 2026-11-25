@@ -108,6 +108,17 @@ pub enum Event {
         text: String,
         rec: String,
     },
+    /// A received data frame's symbols, for the constellation display. Not kept in the
+    /// history a newly opened page is sent.
+    Constellation {
+        ok: bool,
+        /// "bands" (FSK), "pair" (BPSK) or "grid" (QPSK and up).
+        shape: &'static str,
+        points: Vec<[f32; 2]>,
+        /// Another station's frame heard by the monitor: its decoder's bandwidth and the
+        /// caller's call when known. Empty for the link's own frames.
+        from: String,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

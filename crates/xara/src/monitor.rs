@@ -193,6 +193,31 @@ pub struct Monitor {
     /// these are not shown (they would look like a link's data, or an answerer's frames).
     bc_frames: VecDeque<(i64, Vec<u8>)>,
     bc_ctrl: VecDeque<i64>,
+    /// The latest transmission decoded, for the constellation display; taken by the caller.
+    pub seen: Option<Seen>,
+}
+
+/// A transmission's symbols, for the constellation display, drawn as soon as it is decoded.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Seen {
+    pub ok: bool,
+    pub shape: &'static str,
+    pub points: Vec<[f32; 2]>,
+    /// The caller's call, when the transmission carried its session header.
+    pub call: Option<String>,
+}
+
+impl Seen {
+    fn of(t: &xara_phy::hf::rx::receiver::Transmission) -> Option<Self> {
+        let got: Vec<_> = t.frames.iter().filter(|f| !f.missing && !f.frame.points.is_empty()).collect();
+        let first = got.first()?;
+        Some(Seen {
+            ok: got.iter().all(|f| f.frame.ok),
+            shape: first.frame.shape.name(),
+            points: got.iter().flat_map(|f| f.frame.points.iter().copied()).collect(),
+            call: None,
+        })
+    }
 }
 
 /// Broadcast records, shown without the links' hold.
@@ -332,6 +357,7 @@ impl Monitor {
             next_sweep: SWEEP3,
             bc_frames: VecDeque::new(),
             bc_ctrl: VecDeque::new(),
+            seen: None,
         };
         for c in o.names.iter().chain(&o.calls) {
             let c = c.to_ascii_uppercase();
@@ -769,13 +795,18 @@ impl Monitor {
                         self.stats.frames_bad += 1;
                     }
                 }
+                let mut seen = Seen::of(&t);
                 for f in t.frames.iter().filter(|f| f.frame.ok) {
                     if let Some(Header { call, .. }) = header(&f.frame.bytes) {
+                        if let Some(s) = &mut seen {
+                            s.call = Some(call.clone());
+                        }
                         let h = call_hash(call.as_bytes());
                         self.names.insert(h, call);
                         self.learn(Key::Caller(h), Origin::Header, t.t_end, &[]);
                     }
                 }
+                self.seen = seen.or(self.seen.take());
                 let t3 = t.t_end;
                 self.push(t3, Ev::Tx(t));
             }
@@ -935,6 +966,7 @@ impl Monitor {
                 }
             }
             Event::Tx(t) => {
+                self.seen = Seen::of(&t).or(self.seen.take());
                 for f in t.frames.iter().filter(|f| f.frame.ok && !f.missing) {
                     self.bc_frames.push_back((t.t_end, f.frame.bytes.clone()));
                     let sn = f.frame.snr_avg_db.unwrap_or(f.frame.snr_db);

@@ -31,6 +31,10 @@
 .monitor .loglist .cq, .monitor .loglist .header, .monitor .loglist .kiss { color: var(--good); }
 .monitor .loglist .link_end { color: var(--warn); }
 .monitor .loglist .ctrl, .monitor .loglist .data, .monitor .loglist .blind { color: var(--dim); }
+.chart-row { display: flex; gap: 16px; align-items: stretch; }
+.sn-box { flex: 1; min-width: 0; }
+.cst-box { flex: none; width: 160px; }
+.chart .cst-box canvas { width: 160px; height: 160px; display: block; border-radius: 6px; background: var(--bg); }
 body.has-monitor .log { grid-column: auto; }
 body.has-monitor .log .loglist, .monitor .loglist { height: 450px; }
 @media (max-width: 760px) { body.has-monitor .log { grid-column: 1 / -1; } }

@@ -23,6 +23,12 @@
   the gap, and has 3 s of slack instead of 0.6 s
 - Windows: the console says when the receive audio is clipping or Windows
   lost capture audio before xara got it
+- web UI: a Constellation box beside the S/N history shows the symbols of
+  each data frame received, drawn after the frame as VARA does: two
+  bands for FSK, two blobs on a diagonal for BPSK, four for QPSK, a grid for
+  QAM; green if the frame decoded, red if not. Out of a link it draws what
+  the built-in monitor hears from other stations, labelled with the decoder's
+  bandwidth and the caller when known
 - web UI: a Modulation tile names the waveform of the current speed level
   (FSK, "N carriers · QPSK", "OFDM N carriers · 16QAM"); from the NR5P fork
 - `--audio-latency-ms N` (also `audio-latency-ms = N` in the config, and
