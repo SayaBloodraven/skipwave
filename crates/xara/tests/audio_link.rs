@@ -146,6 +146,66 @@ fn ptt_lead_is_absorbed() {
     }
 }
 
+/// `--audio-latency-ms`: delay outside xara on one station's side (an SDR program and an audio
+/// mixer between xara and the radio), both ways, which xara cannot measure. Told the sum, a
+/// calling station absorbs a lot of it; an answering one only about 100 ms, since it cannot
+/// answer before it has heard the call. Told more than there is costs a little speed, not the link.
+#[test]
+fn external_delay_is_absorbed_when_told() {
+    let run = |ms, lag, told| {
+        let lead = Lead { ms, lag, told };
+        session_led(Bandwidth::Hz2300, true, 0.002, payload(6000, 77), payload(800, 78), Compression::Text, lead)
+    };
+    for (ms, lag) in [([200, 0], [150, 0]), ([300, 0], [200, 0]), ([0, 60], [0, 40])] {
+        let before = run(ms, lag, false);
+        assert!(matches!(before, Err(Failure::NoLink(_))), "{ms:?}/{lag:?} unaware: {:?}", before.map(|a| a.secs()));
+        let after = run(ms, lag, true).unwrap_or_else(|e| panic!("{ms:?}/{lag:?} told: {e:?}"));
+        assert!(
+            after.top_tx(0) >= 10,
+            "{ms:?}/{lag:?} told: level {}
+{}",
+            after.top_tx(0),
+            after.trace()
+        );
+    }
+}
+
+#[test]
+fn external_delay_told_too_high_still_links() {
+    for told in [[200, 0], [0, 200]] {
+        let cfg = |call: &str, seed| {
+            let mut c = Config { seed, ..Config::new(Bandwidth::Hz2300, call) };
+            c.host.registered = true;
+            c
+        };
+        let opts = |i: usize| Options { tx_latency: told[i] * 48, ..Options::default() };
+        let mut air = Air::pair(
+            [Station::new(cfg("N0CALL", 3), opts(0)), Station::new(cfg("N1CALL", 5), opts(1))],
+            [2400, 2400],
+            0.002,
+            |r| matches!(r, Report::Host(HostEvent::Buffer(_) | HostEvent::Sn(_))),
+        );
+        air.st[0].connect("N0CALL", "N1CALL", &[]);
+        let line = Report::Host(HostEvent::Connected {
+            caller: "N0CALL".into(),
+            answerer: "N1CALL".into(),
+            vias: Vec::new(),
+            bw: Bandwidth::Hz2300.into(),
+        });
+        assert!(
+            air.run_until(40.0, |a| a.has(0, &line) && a.has(1, &line)),
+            "{told:?}: no link
+{}",
+            air.trace()
+        );
+        let (pa, pb) = (payload(6000, 77), payload(800, 78));
+        air.st[0].send(&pa);
+        air.st[1].send(&pb);
+        assert!(air.run_until(130.0, |a| a.got[1].len() >= pa.len() && a.got[0].len() >= pb.len()), "{told:?}");
+        assert_eq!((&air.got[1], &air.got[0]), (&pa, &pb));
+    }
+}
+
 fn median_gap(air: &Air, from: usize, to: usize) -> f64 {
     let mut g = air.reply_gaps(from, to);
     assert!(g.len() >= 5, "{from} -> {to}: {g:?}\n{}", air.trace());

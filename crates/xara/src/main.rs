@@ -62,6 +62,7 @@ struct Args {
     radio: bool,
     ptt: Option<PttSpec>,
     timing: PttTiming,
+    audio_latency: Duration,
     trusdx_speaker: bool,
     record: Option<PathBuf>,
     log: Option<PathBuf>,
@@ -102,6 +103,7 @@ fn defaults() -> Args {
         radio: false,
         ptt: None,
         timing: PttTiming::default(),
+        audio_latency: Duration::ZERO,
         trusdx_speaker: false,
         record: None,
         log: None,
@@ -164,6 +166,7 @@ fn take(a: &mut Args, k: &str, mut v: impl FnMut() -> Result<String, String>) ->
         "--ptt" => a.ptt = Some(PttSpec::parse(&v()?)?),
         "--ptt-lead-ms" => a.timing.lead = Duration::from_millis(num(k, &v()?)?),
         "--ptt-tail-ms" => a.timing.tail = Duration::from_millis(num(k, &v()?)?),
+        "--audio-latency-ms" => a.audio_latency = Duration::from_millis(num(k, &v()?)?),
         "--ptt-max-s" => a.timing.max_on = Duration::from_secs(num(k, &v()?)?),
         #[cfg(feature = "trusdx")]
         "--trusdx-speaker" => a.trusdx_speaker = true,
@@ -269,6 +272,9 @@ fn check(a: &Args) -> Result<(), String> {
     }
     if a.timing.lead > Duration::from_secs(1) || a.timing.tail > Duration::from_secs(1) {
         return Err("--ptt-lead-ms and --ptt-tail-ms must be <= 1000".into());
+    }
+    if a.audio_latency > Duration::from_secs(1) {
+        return Err("--audio-latency-ms must be <= 1000".into());
     }
     if a.timing.max_on.is_zero() || a.timing.max_on > Duration::from_secs(120) {
         return Err("--ptt-max-s must be 1..120".into());
@@ -428,6 +434,7 @@ fn effective(a: &Args) -> Pairs {
         ("playback", a.playback.clone()),
         ("ptt-lead-ms", a.timing.lead.as_millis().to_string()),
         ("ptt-tail-ms", a.timing.tail.as_millis().to_string()),
+        ("audio-latency-ms", a.audio_latency.as_millis().to_string()),
     ]
     .into_iter()
     .map(|(k, v)| (k.to_string(), v))
@@ -496,7 +503,8 @@ fn run(
     stop: &Arc<AtomicBool>,
     rec: Option<&mut Recorder>,
 ) -> std::io::Result<Outcome> {
-    let tx = TxPath::new(audio::samples(a.timing.lead), tx_buffer(a), io.path()?);
+    let tx = TxPath::new(audio::samples(a.timing.lead), tx_buffer(a), io.path()?)
+        .with_external(audio::samples(a.audio_latency));
     let b = tx.budget();
     say!("audio: {b}");
     let opts = Options { drive_db: a.drive_db, tx_latency: b.total(), rx_lag: b.lag(), ptt_tail: tail_samples(a) };
@@ -994,6 +1002,25 @@ mod tests {
         assert!(moved.is_err_and(|e| e.contains("must be the same serial port")));
         err("--audio trusdx --capture /dev/a --playback /dev/a --tx-buffer-ms 100", "does not apply to --audio trusdx");
         b("--audio trusdx --capture /dev/a --playback /dev/a --radio --ptt trusdx --trusdx-speaker").unwrap();
+    }
+
+    #[test]
+    fn audio_latency_is_parsed_checked_and_saved() {
+        let base = "--call N2CALL --capture c --playback p";
+        assert_eq!(parse(&argv(base)).unwrap().unwrap().audio_latency, Duration::ZERO);
+        let a = parse(&argv(&format!("{base} --audio-latency-ms 150"))).unwrap().unwrap();
+        assert_eq!(a.audio_latency, Duration::from_millis(150));
+        assert!(effective(&a).iter().any(|(k, v)| k == "audio-latency-ms" && v == "150"));
+        assert!(parse(&argv(&format!("{base} --audio-latency-ms 1001"))).is_err_and(|e| e.contains("<= 1000")));
+        let a = with_saved(&argv(base), &kv(&[("audio-latency-ms", "80")]), false).unwrap();
+        assert_eq!(a.audio_latency, Duration::from_millis(80));
+        let p = conf(
+            "conf-audio-latency",
+            "audio-latency-ms = 120
+",
+        );
+        assert_eq!(config_args(&p).unwrap(), argv("--audio-latency-ms 120"));
+        std::fs::remove_dir_all(p.parent().unwrap()).unwrap();
     }
 
     #[test]

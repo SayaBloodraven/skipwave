@@ -150,6 +150,8 @@ summary of settings:
     --ptt rigctld[:HOST:PORT]   hamlib rigctld CAT on HOST:PORT
 
     --ptt-lead-ms N             PTT held for N ms before xmit (default: 0)
+    --audio-latency-ms N        allow for N ms of audio delay outside xara, both ways
+                                together (SDR software, mixers; default: 0, max 1000)
     --ptt-tail-ms N             PTT held for N ms after xmit (default: 100)
     --ptt-max-s N               release PTT after N sec max (1-120, default: 30)
 

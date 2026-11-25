@@ -34,6 +34,11 @@ hf = 2300
 #ptt = vox
 #ptt-lead-ms = 50
 
+# audio delay xara cannot see, from SDR software or an audio mixer (Wave Link,
+# VoiceMeeter) between xara and the radio: your station's delay, both ways
+# together. raise it if connected QSOs retry a lot at a good S/N.
+#audio-latency-ms = 80
+
 # RTS or DTR on a COM port (Digirig, SignaLink-style interfaces). a COM port can
 # only be open in one program at a time.
 #ptt = rts:COM3

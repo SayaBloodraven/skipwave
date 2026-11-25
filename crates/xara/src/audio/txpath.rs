@@ -18,12 +18,15 @@ pub struct Budget {
     pub queue: Option<usize>,
     pub interp: usize,
     pub out: usize,
+    /// Delay in the audio path that xara cannot see (`--audio-latency-ms`): an SDR program,
+    /// a mixer or a network between xara and the radio, both ways together.
+    pub external: usize,
 }
 
 impl Budget {
     pub fn total(&self) -> i64 {
         let queue = self.queue.unwrap_or(0);
-        (self.capture + self.backlog + self.lead + self.keying + queue + self.interp + self.out) as i64
+        (self.capture + self.backlog + self.lead + self.keying + queue + self.interp + self.out + self.external) as i64
     }
 
     pub fn lag(&self) -> i64 {
@@ -41,6 +44,9 @@ impl fmt::Display for Budget {
         }
         if self.out > 0 {
             write!(f, " + device {:.0}", ms(self.out))?;
+        }
+        if self.external > 0 {
+            write!(f, " + external {:.0}", ms(self.external))?;
         }
         Ok(())
     }
@@ -89,6 +95,7 @@ impl TxPath {
             queue: rate.as_ref().map(RateMatch::latency),
             interp: if rate.is_some() { Interp::DELAY } else { 0 },
             out: path.out,
+            external: 0,
         };
         let now = Instant::now();
         Self {
@@ -108,6 +115,13 @@ impl TxPath {
 
     pub fn budget(&self) -> Budget {
         self.budget
+    }
+
+    /// Allows for `n` samples of delay outside xara: transmissions start that much earlier,
+    /// replies are expected that much later, and PTT holds until the audio is out.
+    pub fn with_external(mut self, n: usize) -> Self {
+        self.budget.external = n;
+        self
     }
 
     pub fn start(&mut self, io: &mut dyn Audio) -> io::Result<()> {
@@ -239,11 +253,28 @@ mod tests {
 
     #[test]
     fn the_budget_adds_every_term_once() {
-        let b =
-            Budget { capture: 1, backlog: 600_000, lead: 20, keying: 300, queue: Some(4000), interp: 8, out: 50_000 };
+        let b = Budget {
+            capture: 1,
+            backlog: 600_000,
+            lead: 20,
+            keying: 300,
+            queue: Some(4000),
+            interp: 8,
+            out: 50_000,
+            external: 0,
+        };
         assert_eq!(b.total(), 654_329);
         assert_eq!(Budget { queue: None, ..b }.total(), 650_329);
-        let b = Budget { capture: 480, backlog: 240, lead: 0, keying: 2880, queue: Some(1920), interp: 8, out: 144 };
+        let b = Budget {
+            capture: 480,
+            backlog: 240,
+            lead: 0,
+            keying: 2880,
+            queue: Some(1920),
+            interp: 8,
+            out: 144,
+            external: 0,
+        };
         assert_eq!(
             b.to_string(),
             "TX path 118 ms = capture 10 + backlog 5 + lead 0 + keying 60 + queue 40 + interp 0.2 + device 3"
@@ -256,6 +287,10 @@ mod tests {
             Budget { queue: None, interp: 0, out: 0, ..b }.to_string(),
             "TX path 75 ms = capture 10 + backlog 5 + lead 0 + keying 60"
         );
+        let b = Budget { queue: None, interp: 0, out: 0, external: 9600, ..b };
+        assert_eq!(b.total(), 3600 + 9600);
+        assert_eq!(b.lag(), 720);
+        assert_eq!(b.to_string(), "TX path 275 ms = capture 10 + backlog 5 + lead 0 + keying 60 + external 200");
     }
 
     struct Fixed {
@@ -298,7 +333,7 @@ mod tests {
         assert!(tx.rate.is_none());
         assert_eq!(
             tx.budget(),
-            Budget { capture: 100, backlog: 0, lead, keying: 2880, queue: None, interp: 0, out: 0 }
+            Budget { capture: 100, backlog: 0, lead, keying: 2880, queue: None, interp: 0, out: 0, external: 0 }
         );
         assert_eq!(tx.budget().total(), (100 + lead + 2880) as i64);
         tx.start(&mut io).unwrap();
@@ -316,12 +351,38 @@ mod tests {
         let mut tx = TxPath::new(0, TxBuffer::ms(40), io.path().unwrap());
         assert_eq!(
             tx.budget(),
-            Budget { capture: 0, backlog: 0, lead: 0, keying: 0, queue: Some(1920), interp: Interp::DELAY, out: 144 }
+            Budget {
+                capture: 0,
+                backlog: 0,
+                lead: 0,
+                keying: 0,
+                queue: Some(1920),
+                interp: Interp::DELAY,
+                out: 144,
+                external: 0
+            }
         );
         tx.start(&mut io).unwrap();
         assert_eq!(io.written.len(), 1920);
         tx.send(&mut io, &mut [0.0; BLOCK], false, Duration::ZERO, Some(0)).unwrap();
         assert_eq!(io.queued, 1);
+    }
+
+    #[test]
+    fn external_delay_is_allowed_for_but_adds_no_audio() {
+        let path = Path { capture: Some(480), keying: 0, out: 144, queue: false };
+        let mut io = Fixed { path, written: Vec::new(), queued: 0 };
+        let mut tx = TxPath::new(0, TxBuffer::default(), io.path().unwrap()).with_external(4800);
+        assert_eq!((tx.budget().external, tx.budget().total(), tx.budget().lag()), (4800, 480 + 144 + 4800, 480));
+        tx.start(&mut io).unwrap();
+        let mut out = vec![0.5; BLOCK];
+        tx.send(&mut io, &mut out, false, Duration::ZERO, Some(0)).unwrap();
+        assert!(io.written.len() == BLOCK && io.written.iter().all(|&v| v == quantize(0.5)));
+        io.path.capture = Some(960);
+        for _ in 0..500 {
+            tx.send(&mut io, &mut [0.0; BLOCK], false, Duration::ZERO, Some(0)).unwrap();
+        }
+        assert_eq!(tx.budget().external, 4800, "a budget update keeps it");
     }
 
     #[test]

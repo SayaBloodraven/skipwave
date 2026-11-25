@@ -2,6 +2,20 @@
 
 ## unreleased
 
+- `--audio-latency-ms N` (also `audio-latency-ms = N` in the config, and
+  "Audio delay outside xara" on the web UI): allows for audio delay that
+  xara cannot measure, such as SDR software or an audio mixer between xara
+  and the radio. give your own station's delay, both ways added together.
+  transmissions start that much earlier, replies are expected that much
+  later, and PTT holds until the audio is out; no silence is added (unlike
+  `--ptt-lead-ms`). in simulation a calling station absorbs several hundred
+  ms this way, an answering one about 100 ms (it cannot answer before it has
+  heard the call), and a value set too high costs a little speed, not the
+  link. after the NR5P fork's option of the same name
+- BUSY no longer trips on plain noise when the radio's passband slopes: the
+  tone detector learns the receiver's noise shape while the channel is clear
+  and divides it out. from the NR5P fork, where an FTDX3000 went from false
+  BUSYs every few seconds to almost none, with real beacons still caught
 - Windows: native build. audio through WASAPI shared mode (`--audio wasapi`,
   the default there), with Windows converting to and from each device's
   format; serial PTT on COM ports (`rts:COM3`), CM108 PTT by USB id (hidapi),

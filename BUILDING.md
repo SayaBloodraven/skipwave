@@ -96,6 +96,21 @@ doing so; run xara with `--radio --ptt vox` so it does not key anything as
 well. if the start of each transmission is cut off, raise `--ptt-lead-ms`
 (say 50-100) to give the CAT command time to key the radio.
 
+### SDR software and audio mixers
+
+if xara's audio goes through SDR software (Lyra, Thetis, SDR Console...)
+or a mixer (Wave Link, VoiceMeeter...), they hold audio in buffers xara
+cannot see. if connected QSOs retry a lot at a good S/N, tell xara about
+that delay with `audio-latency-ms`: your own station's delay, both ways
+added together. 50-100 ms is a reasonable first guess for an SDR program;
+setting it too high costs a little speed, setting it too low can cost the
+link. it helps most when you call; when answering, xara can only absorb
+about 100 ms of it, so keep the SDR's audio buffers small too.
+
+`ptt-lead-ms` is different: it holds xara's audio back after `PTT ON` so the
+radio is transmitting before the audio starts (an SDR's TX/RX switching
+delay). use both if you need both.
+
 such programs usually start VARA themselves. turn that off, or point them at
 nothing, and start xara yourself before them.
 
