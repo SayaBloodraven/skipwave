@@ -27,8 +27,8 @@
   each data frame received, drawn after the frame as VARA does: two
   bands for FSK, two blobs on a diagonal for BPSK, four for QPSK, a grid for
   QAM; coloured by the frame's S/N as VARA's are (green from -10 dB, yellow
-  from -16 dB, red below), with the S/N and whether it decoded above the box. Out of a link it draws what
-  the built-in monitor hears from other stations, labelled with the decoder's
+  from -16 dB, red below), with the S/N and whether it decoded above the
+  box. Out of a link it draws what the built-in monitor hears from other stations, labelled with the decoder's
   bandwidth and the caller when known. FSK's bands stay flat however the
   signal's strength changes across the frame, and fill the box when the frame
   is clean, as VARA's do (allowing for the noise in the losing tone); noise
