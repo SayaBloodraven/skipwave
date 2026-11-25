@@ -29,7 +29,9 @@
   QAM; green if the frame decoded, red if not. Out of a link it draws what
   the built-in monitor hears from other stations, labelled with the decoder's
   bandwidth and the caller when known. FSK's bands stay flat however the
-  signal's strength changes across the frame
+  signal's strength changes across the frame, and fill the box when the frame
+  is clean, as VARA's do (allowing for the noise in the losing tone); noise
+  still shows as a cloud
 - web UI: a Modulation tile names the waveform of the current speed level
   (FSK, "N carriers · QPSK", "OFDM N carriers · 16QAM"); from the NR5P fork
 - `--audio-latency-ms N` (also `audio-latency-ms = N` in the config, and

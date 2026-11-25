@@ -186,9 +186,13 @@ impl FskEngine {
 
     /// For the constellation display: each bit's strongest "0" tone against its strongest
     /// "1" tone, as a share of the two: +1 or -1 for a clean symbol however strong the
-    /// signal, nearer 0 the more noise there is.
+    /// signal, nearer 0 the more noise there is. The noise in the losing tone holds even a
+    /// clean symbol short of +-1, so the frame is scaled out by what its average symbol
+    /// loses that way, as VARA's display fills its box; by at most `FILL`, so that noise
+    /// stays a cloud and is not stretched into bands.
     fn shown(&self, rows: &[Vec<f64>]) -> Vec<f64> {
-        let mut out = Vec::new();
+        const FILL: f64 = 1.5;
+        let mut pairs = Vec::new();
         for (r, row) in rows.iter().enumerate().filter(|(r, _)| !self.is_pilot[*r]) {
             let m: Vec<f64> = (0..self.tones).map(|v| row[self.tone(r, GRAY[v])]).collect();
             for k in 0..self.l.bps {
@@ -196,13 +200,19 @@ impl FskEngine {
                 let best = |bit| {
                     m.iter().enumerate().filter(|(i, _)| (i >> sh) & 1 == bit).map(|(_, &e)| e).fold(0.0, f64::max)
                 };
-                let (m0, m1) = (best(0), best(1));
-                if m0 + m1 > 0.0 {
-                    out.push((m0 - m1) / (m0 + m1));
-                }
+                pairs.push((best(0), best(1)));
             }
         }
-        out
+        let n = pairs.len().max(1) as f64;
+        let won = pairs.iter().map(|&(a, b)| a.max(b)).sum::<f64>() / n;
+        let lost = pairs.iter().map(|&(a, b)| a.min(b)).sum::<f64>() / n;
+        let typical = if won + lost > 0.0 { (won - lost) / (won + lost) } else { 0.0 };
+        let scale = if typical > 0.0 { (1.0 / typical).min(FILL) } else { FILL };
+        pairs
+            .iter()
+            .filter(|&&(a, b)| a + b > 0.0)
+            .map(|&(a, b)| ((a - b) / (a + b) * scale).clamp(-1.0, 1.0))
+            .collect()
     }
 
     pub fn raw_snr(&self, rows: &[Vec<f64>]) -> f64 {

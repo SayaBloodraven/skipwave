@@ -265,3 +265,28 @@ fn fsk_bands_do_not_follow_the_signal_strength() {
     }
     assert!(checked > 0, "no FSK levels");
 }
+
+/// Through moderate noise a clean FSK frame still fills the display's box, as VARA's does:
+/// the noise in the losing tone, which would hold every point short of the edge, is
+/// allowed for.
+#[test]
+fn fsk_bands_fill_the_box_through_noise() {
+    let mut rng = Rng::new(5);
+    let bw = Bandwidth::Hz500;
+    let m = Modulator::new(bw);
+    let rec = bw.levels().find(|&r| bw.level(r).is_fsk()).expect("an FSK level");
+    let frame = random_frame(&mut rng, bw.level(rec).frame_bytes() as usize);
+    let x = burst(&mut rng, &m, rec, &[&frame], 0.7);
+    let mut rx = Receiver::new(bw, &[rec], 1, None);
+    let f = run(&mut rx, &x)
+        .into_iter()
+        .find_map(|e| match e {
+            Event::Frame(f) if f.frame.ok => Some(f.frame),
+            _ => None,
+        })
+        .expect("should decode");
+    let mut y: Vec<f32> = f.points.iter().map(|[_, y]| y.abs()).collect();
+    y.sort_by(f32::total_cmp);
+    let (median, edge) = (y[y.len() / 2], y.iter().filter(|&&v| v >= 0.95).count() * 100 / y.len());
+    assert!(median > 0.97 && edge > 70, "median {median}, {edge}% at the edge");
+}
