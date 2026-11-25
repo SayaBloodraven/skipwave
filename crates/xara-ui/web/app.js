@@ -260,7 +260,7 @@ function addSn(ts, sn) {
 // frame's S/N, as VARA colours them (by its decode when the S/N is not known).
 let cst = null;
 // S/N (dB, as the monitor's lines show it) from which a frame is drawn yellow, and green.
-const CST_YELLOW_DB = -15;
+const CST_YELLOW_DB = -18;
 const CST_GREEN_DB = -10;
 
 function cstColour(c) {
@@ -304,7 +304,8 @@ function drawCst() {
   $("cst-state").textContent = cst ? `${cst.from ? cst.from + " · " : ""}${cst.ok ? "decoded" : "failed"}${sn}` : "";
   if (!cst) return;
   g.fillStyle = css.getPropertyValue(cstColour(cst));
-  const sx = w / (2 * CST_RANGE), sy = h / (2 * CST_RANGE);
+  // FSK's points run left to right through the frame: across the whole box, as VARA's do.
+  const sx = shape === "bands" ? (w / 2) * 0.96 : w / (2 * CST_RANGE), sy = h / (2 * CST_RANGE);
   const r = Math.SQRT1_2 / 100;
   for (let i = 0; i + 1 < cst.p.length; i += 2) {
     let px = cst.p[i] / 100, py = cst.p[i + 1] / 100;
