@@ -1,4 +1,4 @@
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", windows)))]
 use std::io;
 
 #[cfg(target_os = "freebsd")]
@@ -65,7 +65,7 @@ pub fn find(vendor: u16, product: u16) -> io::Result<String> {
     pick(&format!("{vendor:04x}:{product:04x}"), found, &failed)
 }
 
-#[cfg(not(any(hidraw, target_os = "macos")))]
+#[cfg(not(any(hidraw, target_os = "macos", windows)))]
 pub fn find(vendor: u16, product: u16) -> io::Result<String> {
     Err(io::Error::new(
         io::ErrorKind::Unsupported,

@@ -1,8 +1,13 @@
 use std::cell::Cell;
+#[cfg(unix)]
 use std::fs::{File, OpenOptions};
-use std::io::{self, BufRead, BufReader, IsTerminal, Write};
+#[cfg(unix)]
+use std::io::IsTerminal;
+use std::io::{self, BufRead, BufReader, Write};
 use std::net::{TcpStream, ToSocketAddrs};
+#[cfg(unix)]
 use std::os::fd::AsRawFd;
+#[cfg(unix)]
 use std::os::unix::fs::OpenOptionsExt;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
@@ -10,10 +15,25 @@ use std::sync::{Arc, Condvar, Mutex, Once, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
+#[cfg(unix)]
 use crate::Ioctl;
 #[cfg(target_os = "macos")]
 use crate::hid::cm108_usb;
 pub use crate::hidraw::is_hidraw;
+#[cfg(windows)]
+use crate::winserial::cm108_usb;
+#[cfg(windows)]
+pub use crate::winserial::{Line, Serial, is_serial_port};
+
+/// Whether `s` names a serial port: a device path on Unix, a COM port on Windows.
+#[cfg(unix)]
+pub fn is_serial_port(s: &str) -> bool {
+    s.starts_with('/')
+}
+
+/// macOS and Windows have no hidraw: CM108 is found by USB id only.
+const NO_HIDRAW: bool = cfg!(any(target_os = "macos", windows));
+const SERIAL_EXAMPLE: &str = if cfg!(windows) { "COM3" } else { "/dev/ttyACM0" };
 
 pub trait Ptt: Send {
     fn set(&mut self, on: bool) -> io::Result<()>;
@@ -40,21 +60,24 @@ impl PttSpec {
     pub fn parse(s: &str) -> Result<Self, String> {
         let (kind, rest) = s.split_once(':').unwrap_or((s, ""));
         let path = |what: &str| {
-            if rest.starts_with('/') {
+            if is_serial_port(rest) {
                 Ok(rest.to_string())
+            } else if cfg!(windows) {
+                Err(format!("--ptt {what}: needs a serial port, e.g. {what}:{SERIAL_EXAMPLE}"))
             } else {
-                Err(format!("--ptt {what}: needs a device path, e.g. {what}:/dev/ttyACM0"))
+                Err(format!("--ptt {what}: needs a device path, e.g. {what}:{SERIAL_EXAMPLE}"))
             }
         };
         match kind {
             "vox" if rest.is_empty() => Ok(Self::Vox),
             "rts" => path("rts").map(Self::Rts),
             "dtr" => path("dtr").map(Self::Dtr),
-            "cm108" if cfg!(target_os = "macos") && rest.starts_with('/') => {
-                Err("--ptt cm108: macOS has no hidraw; use cm108:VID:PID[:GPIO] (4-digit hex USB ids)".into())
+            "cm108" if NO_HIDRAW && rest.starts_with('/') => {
+                let os = if cfg!(windows) { "Windows" } else { "macOS" };
+                Err(format!("--ptt cm108: {os} has no hidraw; use cm108:VID:PID[:GPIO] (4-digit hex USB ids)"))
             }
             "cm108" => Self::cm108(rest).ok_or_else(|| {
-                let dev = if cfg!(target_os = "macos") { "" } else { "/dev/hidrawN[:GPIO] or " };
+                let dev = if NO_HIDRAW { "" } else { "/dev/hidrawN[:GPIO] or " };
                 format!("--ptt cm108: expected {dev}VID:PID[:GPIO] (VID and PID as 4-digit hex, GPIO 1-8)")
             }),
             "trusdx" if !cfg!(feature = "trusdx") => {
@@ -63,7 +86,7 @@ impl PttSpec {
             "trusdx" if rest.is_empty() => Ok(Self::Trusdx),
             "rigctld" => Ok(Self::Rigctld(if rest.is_empty() { RIGCTLD_DEFAULT.into() } else { rest.into() })),
             _ => {
-                let cm108 = if cfg!(target_os = "macos") { "cm108:VID:PID[:GPIO]" } else { "cm108:DEV|VID:PID[:GPIO]" };
+                let cm108 = if NO_HIDRAW { "cm108:VID:PID[:GPIO]" } else { "cm108:DEV|VID:PID[:GPIO]" };
                 let mut all = vec!["vox", "rts:DEV", "dtr:DEV", cm108, "rigctld[:HOST:PORT]"];
                 if cfg!(feature = "trusdx") {
                     all.push("trusdx");
@@ -90,9 +113,20 @@ impl PttSpec {
     pub fn open(&self) -> io::Result<Box<dyn Ptt>> {
         Ok(match self {
             Self::Vox => Box::new(Vox),
+            #[cfg(unix)]
             Self::Rts(p) => Box::new(Serial::open(p, libc::TIOCM_RTS)?),
+            #[cfg(unix)]
             Self::Dtr(p) => Box::new(Serial::open(p, libc::TIOCM_DTR)?),
+            #[cfg(windows)]
+            Self::Rts(p) => Box::new(Serial::open(p, Line::Rts)?),
+            #[cfg(windows)]
+            Self::Dtr(p) => Box::new(Serial::open(p, Line::Dtr)?),
+            #[cfg(unix)]
             Self::Cm108 { path, gpio } => Box::new(Cm108::open(path, *gpio)?),
+            #[cfg(windows)]
+            Self::Cm108 { path, .. } => {
+                return Err(io::Error::other(format!("--ptt cm108:{path}: Windows has no hidraw; use cm108:VID:PID")));
+            }
             Self::Cm108Usb { vendor, product, gpio } => cm108_usb(*vendor, *product, *gpio)?,
             Self::Rigctld(a) => Box::new(Rigctld::open(a)?),
             Self::Trusdx => return Err(io::Error::other("--ptt trusdx comes with --audio trusdx")),
@@ -112,12 +146,14 @@ impl Ptt for Vox {
     }
 }
 
+#[cfg(unix)]
 pub struct Serial {
     f: File,
     path: String,
     line: libc::c_int,
 }
 
+#[cfg(unix)]
 pub fn open_tty(path: &str) -> io::Result<File> {
     let f = OpenOptions::new()
         .read(true)
@@ -131,6 +167,7 @@ pub fn open_tty(path: &str) -> io::Result<File> {
     Ok(f)
 }
 
+#[cfg(unix)]
 pub fn modem(f: &File, req: Ioctl, bits: libc::c_int) -> io::Result<()> {
     // SAFETY: f is open and bits is the int the request reads.
     if unsafe { libc::ioctl(f.as_raw_fd(), req, &bits) } != 0 {
@@ -139,6 +176,7 @@ pub fn modem(f: &File, req: Ioctl, bits: libc::c_int) -> io::Result<()> {
     Ok(())
 }
 
+#[cfg(unix)]
 impl Serial {
     pub fn open(path: &str, line: libc::c_int) -> io::Result<Self> {
         let f = open_tty(path)?;
@@ -156,6 +194,7 @@ impl Serial {
     }
 }
 
+#[cfg(unix)]
 impl Ptt for Serial {
     fn set(&mut self, on: bool) -> io::Result<()> {
         modem(&self.f, if on { libc::TIOCMBIS } else { libc::TIOCMBIC }, self.line)?;
@@ -170,6 +209,7 @@ impl Ptt for Serial {
     }
 }
 
+#[cfg(unix)]
 pub struct Cm108 {
     f: File,
     path: String,
@@ -181,11 +221,12 @@ pub fn cm108_report(gpio: u8, on: bool) -> [u8; 5] {
     [0, 0, if on { m } else { 0 }, m, 0]
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", windows)))]
 fn cm108_usb(vendor: u16, product: u16, gpio: u8) -> io::Result<Box<dyn Ptt>> {
     Ok(Box::new(Cm108::open(&crate::hidraw::find(vendor, product)?, gpio)?))
 }
 
+#[cfg(unix)]
 impl Cm108 {
     pub fn open(path: &str, gpio: u8) -> io::Result<Self> {
         let f = OpenOptions::new().write(true).open(path)?;
@@ -198,6 +239,7 @@ impl Cm108 {
     }
 }
 
+#[cfg(unix)]
 impl Ptt for Cm108 {
     fn set(&mut self, on: bool) -> io::Result<()> {
         self.f.write_all(&cm108_report(self.gpio, on))

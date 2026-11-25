@@ -5,15 +5,25 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 use xara::audio::TxAudio;
-use xara::ptt::{Cm108, Event, Ptt, PttCtl, PttSpec, PttTiming, Rigctld, Serial, cm108_report};
+#[cfg(unix)]
+use xara::ptt::Cm108;
+use xara::ptt::{Event, Ptt, PttCtl, PttSpec, PttTiming, Rigctld, Serial, cm108_report};
+
+/// macOS and Windows have no hidraw: CM108 is by USB id only.
+const NO_HIDRAW: bool = cfg!(any(target_os = "macos", windows));
 
 #[test]
 fn ptt_spec_parse() {
     assert_eq!(PttSpec::parse("vox"), Ok(PttSpec::Vox));
-    assert_eq!(PttSpec::parse("rts:/dev/ttyACM0"), Ok(PttSpec::Rts("/dev/ttyACM0".into())));
-    assert_eq!(PttSpec::parse("dtr:/dev/ttyUSB1"), Ok(PttSpec::Dtr("/dev/ttyUSB1".into())));
-    let dev = |spec, path: &str, gpio| match cfg!(target_os = "macos") {
-        true => PttSpec::parse(spec).is_err_and(|e| e.contains("macOS has no hidraw")),
+    // Serial ports are device paths on Unix and COM ports on Windows.
+    let (acm, usb) = if cfg!(windows) { ("COM3", r"\\.\COM12") } else { ("/dev/ttyACM0", "/dev/ttyUSB1") };
+    assert_eq!(PttSpec::parse(&format!("rts:{acm}")), Ok(PttSpec::Rts(acm.into())));
+    assert_eq!(PttSpec::parse(&format!("dtr:{usb}")), Ok(PttSpec::Dtr(usb.into())));
+    if cfg!(windows) {
+        assert!(PttSpec::parse("rts:/dev/ttyACM0").is_err_and(|e| e.contains("rts:COM3")));
+    }
+    let dev = |spec, path: &str, gpio| match NO_HIDRAW {
+        true => PttSpec::parse(spec).is_err_and(|e| e.contains("has no hidraw")),
         false => PttSpec::parse(spec) == Ok(PttSpec::Cm108 { path: path.into(), gpio }),
     };
     assert!(dev("cm108:/dev/hidraw2", "/dev/hidraw2", 3));
@@ -27,7 +37,7 @@ fn ptt_spec_parse() {
     assert_eq!(PttSpec::parse("rigctld:radio.lan:4533"), Ok(PttSpec::Rigctld("radio.lan:4533".into())));
     let e = PttSpec::parse("vax").unwrap_err();
     assert!(e.contains("cm108:VID:PID") || e.contains("|VID:PID"), "{e}");
-    assert_eq!(e.contains("cm108:DEV"), !cfg!(target_os = "macos"), "{e}");
+    assert_eq!(e.contains("cm108:DEV"), !NO_HIDRAW, "{e}");
     assert_eq!(e.contains("trusdx"), cfg!(feature = "trusdx"), "{e}");
     assert_eq!(PttSpec::parse("trusdx").is_ok(), cfg!(feature = "trusdx"));
     for bad in [
@@ -70,6 +80,11 @@ fn cm108_reports() {
     assert_eq!(cm108_report(3, true), [0, 0, 4, 4, 0]);
     assert_eq!(cm108_report(3, false), [0, 0, 0, 4, 0]);
     assert_eq!(cm108_report(1, true), [0, 0, 1, 1, 0]);
+}
+
+#[cfg(unix)]
+#[test]
+fn cm108_writes_reports_to_its_device() {
     let f = Scratch::new("cm108");
     let mut c = Cm108::open(f.path(), 3).unwrap();
     c.set(true).unwrap();
@@ -77,8 +92,10 @@ fn cm108_reports() {
     assert_eq!(std::fs::read(&f.0).unwrap(), [[0, 0, 0, 4, 0], [0, 0, 4, 4, 0], [0, 0, 0, 4, 0]].concat());
 }
 
+#[cfg(unix)]
 struct Scratch(std::path::PathBuf);
 
+#[cfg(unix)]
 impl Scratch {
     fn new(name: &str) -> Self {
         let p = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("ptt-{name}-{}", std::process::id()));
@@ -91,17 +108,31 @@ impl Scratch {
     }
 }
 
+#[cfg(unix)]
 impl Drop for Scratch {
     fn drop(&mut self) {
         let _ = std::fs::remove_file(&self.0);
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn serial_refuses_non_serial_devices() {
     assert!(Serial::open("/dev/null", libc::TIOCM_RTS).is_err());
 }
 
+#[cfg(windows)]
+#[test]
+fn serial_refuses_non_serial_devices() {
+    use xara::ptt::Line;
+    for name in ["NUL", "COM", "/dev/ttyUSB0", "COM257"] {
+        assert!(Serial::open(name, Line::Rts).is_err(), "{name}");
+    }
+    // A COM port that is not there (COM250 is very unlikely to exist).
+    assert!(Serial::open("COM250", Line::Dtr).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound), "COM250");
+}
+
+#[cfg(unix)]
 fn with_pty(f: impl FnOnce(&str)) {
     let (mut m, mut s) = (0, 0);
     let mut name = [0 as libc::c_char; 64];
@@ -116,7 +147,7 @@ fn with_pty(f: impl FnOnce(&str)) {
     }
 }
 
-#[cfg(not(target_os = "freebsd"))]
+#[cfg(all(unix, not(target_os = "freebsd")))]
 #[test]
 fn serial_refuses_ptys() {
     with_pty(|path| {
@@ -723,6 +754,7 @@ fn rigctld_reconnects_after_a_partial_reply() {
     assert_eq!(*log.lock().unwrap(), ["0:T 0", "0:T 1", "1:T 0"]);
 }
 
+#[cfg(unix)]
 #[test]
 fn is_hidraw_accepts_only_hidraw_char_devices() {
     assert!(!xara::ptt::is_hidraw("/dev/null"));

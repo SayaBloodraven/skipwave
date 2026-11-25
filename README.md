@@ -1,6 +1,6 @@
 # XaraNext
 
-XaraNext 1.3 is a VARA-compatible modem for linux, freebsd and macOS, based
+XaraNext 1.3 is a VARA-compatible modem for linux, freebsd, macOS and windows, based
 on xara 0.1.3 by x0rro. tested against VARA HF 4.9.0 and FM 4.4.0. it adds
 support for the waveforms VARA HF 4.9.1 and VARA FM 4.4.1 use from 2027
 (tested on air), and named keyings of your own (see below).
@@ -88,7 +88,7 @@ so existing install scripts work unchanged:
 
     --call CALL             your callsign (required)
 
-    --audio BACKEND         pulse, alsa or coreaudio; default pulse on linux/bsd and coreaudio on macOS
+    --audio BACKEND         pulse, alsa, coreaudio or wasapi; default pulse on linux/bsd, coreaudio on macOS, wasapi on windows
     --list-devices          list capture and playback devices for --audio
     --capture SOURCE        audio source
     --playback SINK         audio sink
@@ -253,7 +253,7 @@ options:
     --wav FILE              load from a wav file
     --stdin RATE            s16le mono at RATE Hz
 
-    --audio BACKEND         pulse, alsa or coreaudio; default coreaudio on macOS, else pulse
+    --audio BACKEND         pulse, alsa, coreaudio or wasapi; default coreaudio on macOS, wasapi on windows, else pulse
     --capture SOURCE        audio source
 
     --hf 500|2300|2750      HF bandwidth (default 2300)

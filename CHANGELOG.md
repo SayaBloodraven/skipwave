@@ -1,5 +1,17 @@
 # Changelog
 
+## unreleased
+
+- Windows: native build. audio through WASAPI shared mode (`--audio wasapi`,
+  the default there), with Windows converting to and from each device's
+  format; serial PTT on COM ports (`rts:COM3`), CM108 PTT by USB id (hidapi),
+  rigctld and vox. Ctrl-C, Ctrl-Break and closing the console stop xara
+  cleanly. config in `%APPDATA%\xara\xara.conf`; `dist\windows\install.ps1`
+  builds and installs for the user. see BUILDING.md. thanks to the NR5P fork,
+  whose Windows port showed the way (virtual cable delay, host port wakeups)
+- `--help` reads the workspace README directly, so a checkout without
+  symlinks still builds the full help
+
 ## XaraNext 1.3.0
 
 - named keyings for FM: `xara-keygen --name NAME --out DIR` now writes the HF

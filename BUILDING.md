@@ -51,6 +51,56 @@ to stop it (a plain kill gets it restarted):
 
 it will ask for microphone access on first launch and on every reinstall.
 
+## windows
+
+needs Rust (rustup, with the MSVC toolchain and Visual Studio Build Tools);
+no other libraries. build and install for your user with:
+
+    powershell -ExecutionPolicy Bypass -File dist\windows\install.ps1
+
+this puts `xara.exe`, `xara-monitor.exe` and `xara-keygen.exe` in
+`%LOCALAPPDATA%\Programs\xara` (added to your PATH) and creates
+`%APPDATA%\xara\xara.conf` from `dist\windows\xara.conf.example` if you
+have none. xara reads that file on every start.
+
+audio goes through WASAPI (`--audio wasapi`, the default). Windows converts
+xara's 48 kHz mono to whatever format each device runs at. devices are named
+as `xara --list-devices` shows them, or by a piece of the name only one device
+has:
+
+    xara --list-devices
+    xara --call YOURCALL --hf 2300 --capture "Microphone (USB Audio CODEC)" --playback "Speakers (USB Audio CODEC)" --radio --ptt rts:COM3
+
+without `--radio`, playback only goes into a virtual cable such as VB-Audio
+CABLE or VoiceMeeter. xara allows 25 ms more delay for each end that is a
+virtual cable. if capture never starts, allow desktop apps microphone access
+under Settings > Privacy & security > Microphone.
+
+### ptt
+
+ - `rts:COMn` / `dtr:COMn`: a COM port can be open in only one program at a
+   time, so not one that another program also uses for CAT
+ - `cm108:VID:PID[:GPIO]`: by USB id only (Windows has no hidraw), e.g.
+   `cm108:1209:7388` for an AIOC. the ids are in Device Manager > the device >
+   Details > Hardware Ids
+ - `rigctld[:HOST:PORT]`: hamlib's `rigctld.exe`
+ - `vox`: xara keys nothing itself. use this when the program driving xara
+   keys the radio over its own CAT
+
+### with VarAC, Winlink Express and others
+
+xara listens on the same TCP ports as VARA (command 8300, data 8301) and
+sends `PTT ON` / `PTT OFF` on the command port as VARA does. a program set to
+key PTT itself over CAT (VarAC's "PTT: CAT", over a COM port or TCP) keeps
+doing so; run xara with `--radio --ptt vox` so it does not key anything as
+well. if the start of each transmission is cut off, raise `--ptt-lead-ms`
+(say 50-100) to give the CAT command time to key the radio.
+
+such programs usually start VARA themselves. turn that off, or point them at
+nothing, and start xara yourself before them.
+
+`--audio trusdx` is not ported to Windows yet.
+
 ## freebsd
 
 install the deps:

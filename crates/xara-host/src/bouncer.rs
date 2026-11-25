@@ -1,12 +1,13 @@
 use std::io;
 use std::net::{TcpListener, TcpStream};
+#[cfg(unix)]
 use std::os::fd::AsRawFd;
 use std::sync::{Arc, Mutex};
 use std::thread;
 
 use crate::server::ACCEPT_BACKOFF;
 
-const POLL_MS: libc::c_int = 1000;
+const POLL_MS: i32 = 1000;
 
 struct Gate {
     l: TcpListener,
@@ -62,12 +63,33 @@ fn bounce(g: &Gate) {
     }
 }
 
+#[cfg(unix)]
 fn pending(l: &TcpListener) -> bool {
     let mut p = libc::pollfd { fd: l.as_raw_fd(), events: libc::POLLIN, revents: 0 };
     // SAFETY: p is one valid pollfd for the duration of the call.
     unsafe { libc::poll(&mut p, 1, POLL_MS) > 0 }
 }
 
+#[cfg(windows)]
+fn pending(l: &TcpListener) -> bool {
+    use std::os::windows::io::AsRawSocket;
+    use windows_sys::Win32::Networking::WinSock::{POLLRDNORM, WSAPOLLFD, WSAPoll};
+    let mut p = WSAPOLLFD { fd: l.as_raw_socket() as usize, events: POLLRDNORM, revents: 0 };
+    // SAFETY: p is one valid WSAPOLLFD for the duration of the call.
+    unsafe { WSAPoll(&mut p, 1, POLL_MS) > 0 }
+}
+
+#[cfg(windows)]
+fn reset(c: &TcpStream) {
+    use std::os::windows::io::AsRawSocket;
+    use windows_sys::Win32::Networking::WinSock::{LINGER, SO_LINGER, SOL_SOCKET, setsockopt};
+    let linger = LINGER { l_onoff: 1, l_linger: 0 };
+    let len = std::mem::size_of_val(&linger) as i32;
+    // SAFETY: c is an open socket and linger outlives the call; closing it then sends a reset.
+    unsafe { setsockopt(c.as_raw_socket() as usize, SOL_SOCKET, SO_LINGER, (&raw const linger).cast(), len) };
+}
+
+#[cfg(unix)]
 fn reset(c: &TcpStream) {
     let linger = libc::linger { l_onoff: 1, l_linger: 0 };
     let len = std::mem::size_of_val(&linger) as libc::socklen_t;

@@ -63,6 +63,15 @@ impl Choice {
     }
 }
 
+#[cfg(windows)]
+fn local_year() -> i32 {
+    let mut t = unsafe { std::mem::zeroed() };
+    // SAFETY: GetLocalTime only writes the SYSTEMTIME we pass.
+    unsafe { windows_sys::Win32::System::SystemInformation::GetLocalTime(&mut t) };
+    i32::from(t.wYear)
+}
+
+#[cfg(unix)]
 fn local_year() -> i32 {
     // SAFETY: time() accepts a null pointer, and localtime_r() only writes to the tm we pass.
     unsafe {

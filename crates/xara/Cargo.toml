@@ -7,7 +7,7 @@ publish.workspace = true
 license.workspace = true
 readme = "README.md"
 repository.workspace = true
-description = "A VARA-compatible HF/FM modem and passive monitor for Linux, FreeBSD and macOS."
+description = "A VARA-compatible HF/FM modem and passive monitor for Linux, FreeBSD, macOS and Windows."
 
 [dependencies]
 xara-phy.workspace = true
@@ -16,8 +16,14 @@ xara-host.workspace = true
 xara-ui.workspace = true
 libc.workspace = true
 
-[target.'cfg(not(target_os = "macos"))'.dependencies]
+[target.'cfg(not(any(target_os = "macos", windows)))'.dependencies]
 alsa-sys = { workspace = true, optional = true }
+
+[target.'cfg(windows)'.dependencies]
+windows.workspace = true
+serialport.workspace = true
+hidapi.workspace = true
+windows-sys.workspace = true
 
 [dev-dependencies]
 xara-testkit.workspace = true
