@@ -260,7 +260,7 @@ function addSn(ts, sn) {
 // frame's S/N, as VARA colours them (by its decode when the S/N is not known).
 let cst = null;
 // S/N (dB, as the monitor's lines show it) from which a frame is drawn yellow, and green.
-const CST_YELLOW_DB = -18;
+const CST_YELLOW_DB = -16;
 const CST_GREEN_DB = -10;
 
 function cstColour(c) {
