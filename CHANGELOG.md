@@ -9,6 +9,10 @@
   cleanly. config in `%APPDATA%\xara\xara.conf`; `dist\windows\install.ps1`
   builds and installs for the user. see BUILDING.md. thanks to the NR5P fork,
   whose Windows port showed the way (virtual cable delay, host port wakeups)
+- Windows: restart from the web UI (Save and restart) works. `xara` runs the
+  modem as a child process and starts a fresh one when it restarts, since
+  Windows cannot replace a running program and the old one's ports stayed
+  open ("Only one usage of each socket address")
 - `--help` reads the workspace README directly, so a checkout without
   symlinks still builds the full help
 

@@ -694,29 +694,27 @@ fn open_audio(
     }
 }
 
-/// Windows cannot replace a running program, so the new xara runs as a child on the same
-/// console (this one has closed its devices and ports by now), and its exit status is ours.
+/// Windows cannot replace a running program: this xara runs under a supervisor (see
+/// `xara::supervise`), and restarting is exiting so that it starts a fresh one, which can
+/// then bind the ports this one held.
 #[cfg(windows)]
-fn restart(argv: &[String], token: Option<&str>, record_part: Option<u32>) -> ExitCode {
+fn restart(_argv: &[String], token: Option<&str>, record_part: Option<u32>) -> ExitCode {
+    use xara::supervise;
     say!("restarting");
-    let err = match std::env::current_exe() {
-        Ok(exe) => {
-            let mut c = std::process::Command::new(exe);
-            if let Some(t) = token {
-                c.env(TOKEN_ENV, t);
-            }
-            if let Some(n) = record_part {
-                c.env(RECORD_PART_ENV, n.to_string());
-            }
-            match c.args(argv).status() {
-                Ok(s) => return ExitCode::from(s.code().map_or(1, |c| c as u8)),
-                Err(e) => e,
-            }
+    let mut vars = Vec::new();
+    if let Some(t) = token {
+        vars.push((TOKEN_ENV, t.to_string()));
+    }
+    if let Some(n) = record_part {
+        vars.push((RECORD_PART_ENV, n.to_string()));
+    }
+    match supervise::hand_off(&vars) {
+        Ok(()) => ExitCode::from(supervise::RESTART as u8),
+        Err(e) => {
+            say!("restart failed: {e}");
+            ExitCode::from(EXIT_RESTART_FAILED)
         }
-        Err(e) => e,
-    };
-    say!("restart failed: {err}");
-    ExitCode::from(EXIT_RESTART_FAILED)
+    }
 }
 
 #[cfg(unix)]
@@ -744,6 +742,10 @@ fn restart(argv: &[String], token: Option<&str>, record_part: Option<u32>) -> Ex
 }
 
 fn main() -> ExitCode {
+    #[cfg(windows)]
+    if !xara::supervise::is_worker() {
+        std::process::exit(xara::supervise::supervise());
+    }
     real_main().unwrap_or_else(|e| {
         say!("{e}");
         ExitCode::FAILURE

@@ -15,6 +15,8 @@ pub mod record;
 pub mod resample;
 pub mod signals;
 pub mod station;
+#[cfg(windows)]
+pub mod supervise;
 pub mod tnc;
 pub mod wav;
 #[cfg(windows)]
