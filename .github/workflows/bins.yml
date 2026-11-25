@@ -1,0 +1,81 @@
+name: Binaries
+
+on:
+  workflow_call:
+    inputs:
+      ref:
+        description: commit, branch or tag to build; empty means the calling ref
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    container: ubuntu:22.04
+    env:
+      DEBIAN_FRONTEND: noninteractive
+    strategy:
+      matrix:
+        target: [x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, armv7-unknown-linux-gnueabihf]
+    steps:
+      - run: |
+          apt-get update && apt-get install -y --no-install-recommends ca-certificates git
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+      - run: scripts/release_deps.sh '${{ matrix.target }}'
+      - run: echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+      - run: scripts/release_bins.sh '${{ matrix.target }}'
+      - name: run the shipped binaries
+        run: |
+          case '${{ matrix.target }}' in
+          aarch64-*) q=qemu-aarch64 ;;
+          armv7-*) q=qemu-arm ;;
+          *) q= ;;
+          esac
+          if [ -n "$q" ]; then apt-get install -y --no-install-recommends qemu-user; fi
+          mkdir smoke
+          tar -C smoke -xJf target/dist/*.tar.xz
+          $q smoke/*/xara --version
+          $q smoke/*/xara-monitor --version
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bins-${{ matrix.target }}
+          path: |
+            target/dist/*.tar.xz
+            target/dist/*.buildinfo
+          if-no-files-found: error
+
+  macos:
+    strategy:
+      matrix:
+        # macos-15 is Apple silicon, macos-15-intel is x86_64
+        runner: [macos-15, macos-15-intel]
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+      - run: rustup toolchain install "$(cat .rust-version)" --profile minimal
+      - run: scripts/release_bins_macos.sh
+      - name: run the shipped binaries
+        run: |
+          mkdir smoke
+          tar -C smoke -xJf target/dist/*.tar.xz
+          smoke/*/xara --version
+          smoke/*/xara-monitor --version
+          smoke/*/xara-keygen --version
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bins-${{ matrix.runner }}
+          path: |
+            target/dist/*.tar.xz
+            target/dist/*.buildinfo
+          if-no-files-found: error

@@ -1,0 +1,111 @@
+# to run xara you must:
+#  - set a call sign
+#  - choose HF or FM
+#  - pick a sound config
+#  - set radio and ptt (if using radio)
+#  - (optional) configure web UI
+#
+# we recommend using a system or user service to run xara
+#
+# system service
+#  - works well on a raspberry pi
+#  - use the ALSA sound config
+#  - save this file as /etc/xara/STATION.conf, readable by the xara user
+#
+#     systemctl enable --now xara@STATION
+#
+# user service
+#  - use this on your desktop
+#  - pipewire or pulse sound config
+#  - save this file as ~/.config/xara/xara.conf; xara run by hand reads it too
+#
+#     systemctl --user enable --now xara
+#
+# on macOS, use dist/launchd/xara.plist instead
+
+###
+# set your call
+
+#call = YOURCALL
+
+###
+# HF or FM (pick one)
+
+# HF: set hf = <500, 2300, or 2750>
+# FM: set fm = <narrow or wide>
+
+#hf = 2300
+#fm = narrow
+
+###
+# sound config (pick one)
+
+# ALSA
+# list devices: xara --list-devices --audio alsa
+#audio = alsa
+#capture = plughw:CARD=Device,DEV=0
+#playback = plughw:CARD=Device,DEV=0
+
+# pipewire/pulse
+# list devices: xara --list-devices --audio pulse
+#capture = alsa_input.usb-XXXX
+#playback = alsa_output.usb-XXXX
+
+# macOS (CoreAudio)
+# list devices: xara --list-devices
+#capture = USB Audio CODEC
+#playback = USB Audio CODEC
+
+# null sinks only, no radio (can't be used with radio or ptt)
+#capture = xara_rx.monitor
+#playback = xara_tx
+
+# TX audio queue in ms, raise it if xara logs playback underruns
+#tx-buffer-ms = 40
+
+###
+# radio and PTT
+
+#radio = on
+#drive-db = -10
+
+# CM108 with AIOC GPIO by USB id from lsusb (or ioreg on macOS)
+#ptt = cm108:1209:7388
+
+# or by path, but /dev/hidrawN numbers can change between boots
+#ptt = cm108:/dev/hidraw0
+
+# DTR on a USB serial port, use name from /dev/serial/by-id/
+#ptt = dtr:/dev/serial/by-id/usb-XXXX-if00
+
+###
+# waveform keying (optional)
+
+# VARA HF 4.9.1 and VARA FM 4.4.1 use a new waveform once the clock reaches
+# 2027. xara does not ship the tables for it: they come from your own VARA
+# installation. point at the install directory or at a copy of the files.
+# both can be set at once; xara uses the one for the mode it is started in.
+
+# HF: Binary1.dat, Binary2.dat, Binary3.dat, Mod1.dat, Mod2.dat from VARA HF
+#hf-keying-dir = /etc/xara/keying-hf
+
+# FM: Binary1.dat, Binary2.dat from VARA FM
+#fm-keying-dir = /etc/xara/keying-fm
+
+# or a named keying made with: xara-keygen --name NAME --out DIR
+#hf-keying-dir = /etc/xara/NAME/hf_keying
+#fm-keying-dir = /etc/xara/NAME/fm_keying
+
+# auto (default): old waveform until 2027, new from 2027. legacy or 2027 force it.
+#waveform = auto
+
+###
+# web UI
+
+# xara logs http://...:8080/?token=... at startup, click it!
+# token is kept in /var/lib/xara/STATION/ui-token
+#ui-port = 8080
+#ui-addr = 0.0.0.0
+
+# WARNING: enabling this allows anyone with the token to key your rig
+#ui-control

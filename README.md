@@ -1,0 +1,292 @@
+# XaraNext
+
+XaraNext 1.3 is a VARA-compatible modem for linux, freebsd and macOS, based
+on xara 0.1.3 by x0rro. tested against VARA HF 4.9.0 and FM 4.4.0. it adds
+support for the waveforms VARA HF 4.9.1 and VARA FM 4.4.1 use from 2027
+(tested on air), and named keyings of your own (see below).
+
+it is a drop-in replacement: the programs are still called `xara`,
+`xara-monitor` and `xara-keygen`, and config files are unchanged.
+
+## minimum config
+
+set your call sign, HF bandwidth or FM mode, audio, and (if using a radio)
+radio and ptt. do this with command line flags or a config file.
+
+    xara --call YOURCALL --hf 2300 --audio alsa \
+         --capture plughw:CARD=Device,DEV=0 \
+         --playback plughw:CARD=Device,DEV=0
+
+to transmit, add `--radio` and `--ptt` flags.
+
+## other features
+
+ - web UI for configuration and management
+ - all the usual TCP ports (works with your favorite software)
+ - digipeating (enable by call with `--digi N1CALL`)
+ - `xara-monitor`: passive VARA HF monitor (with web UI)
+
+## building
+
+install deps (debian/ubuntu):
+
+    apt install libpulse-dev libasound2-dev
+
+then install from here (`xara`, `xara-monitor` and `xara-keygen`):
+
+    cargo install --locked --git XXXX-1 xara
+
+alternatively for a local setup you can do:
+
+    cargo build --release
+    cargo test
+
+other platforms are covered in [BUILDING.md](BUILDING.md).
+
+the systemd, udev and sysusers files and `dist/install.sh` are linux-only.
+
+### reproducing a release
+
+release tarballs are reproducible. rebuild one in an `ubuntu:22.04`
+container on x86_64:
+
+    # uncomment one of these:
+    TARGET=x86_64-unknown-linux-gnu
+    # TARGET=aarch64-unknown-linux-gnu
+    # TARGET=armv7-unknown-linux-gnueabihf
+
+    apt-get update && apt-get install -y --no-install-recommends ca-certificates git
+    git clone -b vVERSION XXXX-1 && cd xara
+    scripts/release_deps.sh $TARGET
+    . ~/.cargo/env
+    scripts/release_bins.sh $TARGET
+    scripts/release_tarball.sh HEAD
+    sha256sum target/dist/*.tar.gz target/dist/*.tar.xz
+
+### release files
+
+the project is called XaraNext, but the release files keep the name `xara`
+so existing install scripts work unchanged:
+
+ - `xara-VERSION.tar.gz`: the source. it unpacks into a single directory
+   called `xara`, the layout the EmComm Tools installer expects.
+ - `xara-VERSION-vendor.tar.xz`: the source's dependencies, for building
+   offline. unpack it over the source; it adds `xara/vendor` and
+   `xara/.cargo`.
+ - `xara-VERSION-TARGET.tar.xz`: ready-built `xara`, `xara-monitor` and
+   `xara-keygen`. linux targets: `x86_64-unknown-linux-gnu` (64-bit PC),
+   `aarch64-unknown-linux-gnu` (64-bit ARM, e.g. Raspberry Pi OS 64-bit) and
+   `armv7-unknown-linux-gnueabihf` (32-bit armhf, Raspberry Pi 2 and later).
+   macOS targets: `aarch64-apple-darwin` (Apple silicon) and
+   `x86_64-apple-darwin` (Intel). the macOS binaries are not signed; allow
+   them in System Settings > Privacy & Security on first run.
+ - `SHA256SUMS`: checksums of all of the above.
+
+## options
+
+    --config FILE           read key = value options from FILE
+
+    --call CALL             your callsign (required)
+
+    --audio BACKEND         pulse, alsa or coreaudio; default pulse on linux/bsd and coreaudio on macOS
+    --list-devices          list capture and playback devices for --audio
+    --capture SOURCE        audio source
+    --playback SINK         audio sink
+    --tx-buffer-ms N        TX audio queue, raise on underruns (30-500, default 40)
+
+    --hf 500|2300|2750      HF mode, bandwidth setting
+    --fm narrow|wide        FM mode, narrow vs wide
+
+    --radio                 enable radio mode
+    --drive-db D            TX drive (<= 0 dB, default -5)
+    --ptt [see section]     PTT has a lot of options
+
+    --ui-port N             serve web UI on port N (default off)
+    --ui-addr A             webui listen address (default 127.0.0.1)
+    --ui-host NAME          accept as HTTP Host for UI (repeatable)
+    --ui-token T            UI token (default: random)
+    --ui-control            DANGER: remote token-holders can key radio
+    --state-dir DIR         web UI settings storage (default: set by systemd)
+
+    --addr A                KISS/command address (default: 127.0.0.1)
+    --port N                command port (< 65535, default: 8300)
+    --kiss-port N|off       KISS TCP port (default: 8100)
+    --persistence P         KISS p-persistence
+
+    --registered            enable registered speeds
+
+    --hf-keying-dir DIR     HF tables for the 2027 waveform, or a named keying
+    --fm-keying-dir DIR     FM tables for the 2027 waveform, or a named keying
+    --waveform W            auto, legacy or 2027 (default: auto)
+
+    --digi CALL             FM digipeat for CALL (default: off)
+    --record PATH           record rx, tx and PTT to FLAC (or WAV if .wav)
+    --log FILE              append UTC-timestamped output to FILE
+    --quiet                 only output warnings and errors
+    --version and --help    guess
+
+## PTT settings
+
+we support the following PTT methods:
+
+ - rts and dtr on a serial port
+ - cm108/cm119 HID GPIO
+ - hamlib rigctld CAT
+ - vox (not recommended)
+
+you can adjust the following PTT settings as well:
+
+ - PTT lead time
+ - PTT tail time
+ - max PTT
+
+summary of settings:
+
+    --ptt vox                   use VOX (just don't bother)
+    --ptt rts:DEV               key serial port on rts, hold dtr low
+    --ptt dtr:DEV               key serial port on dtr, hold rts low
+    --ptt cm108:DEV[:GPIO]      cm108/cm119 HID GPIO (default GPIO: 3)
+    --ptt cm108:VID:PID[:GPIO]  cm108/cm119 by hex USB id (stable across boots)
+    --ptt rigctld[:HOST:PORT]   hamlib rigctld CAT on HOST:PORT
+
+    --ptt-lead-ms N             PTT held for N ms before xmit (default: 0)
+    --ptt-tail-ms N             PTT held for N ms after xmit (default: 100)
+    --ptt-max-s N               release PTT after N sec max (1-120, default: 30)
+
+## the 2027 waveform and keying directories
+
+VARA HF 4.9.1 and VARA FM 4.4.1 change their waveform when the PC clock
+reaches 2027: new interleaver tables (on HF also new phase tables) and a
+different seed for the control codes. stations on the old and new waveform
+cannot hear each other.
+
+the old tables can be generated, so xara builds them itself. the new ones
+cannot, and xara does not ship them: they come from your own VARA
+installation. tell xara once where they are, one directory for HF and one
+for FM:
+
+    --hf-keying-dir DIR     Binary1.dat, Binary2.dat, Binary3.dat, Mod1.dat
+                            and Mod2.dat from VARA HF 4.9.1
+    --fm-keying-dir DIR     Binary1.dat and Binary2.dat from VARA FM 4.4.1
+
+a directory can be the VARA install directory itself or a copy of those
+files. the file names are the same for HF and FM but the contents are not,
+so keep them in two directories. both options can sit in the config file at
+the same time; xara uses the one that matches the mode it is started in:
+
+    hf-keying-dir = /etc/xara/keying-hf
+    fm-keying-dir = /etc/xara/keying-fm
+
+xara checks the files and refuses to start if one is missing, damaged or of
+the wrong kind. the waveform is chosen once at startup:
+
+ - `--waveform auto`: old waveform until 2027, new from 2027 (same as VARA)
+ - `--waveform legacy`: always the old waveform
+ - `--waveform 2027`: always the new waveform (needs the keying directory
+   for the mode in use)
+
+without a keying directory xara stays on the old waveform and warns from
+2027.
+
+either option can also point at a named keying made by `xara-keygen`
+(below).
+
+`xara-monitor` is HF only and takes `--hf-keying-dir` and `--waveform`. use
+`--waveform legacy` to read an old recording after 2027, and `--waveform
+2027` to read a new one before.
+
+`--vara-dir` from XaraNext 1.0 and 1.1 is gone; use the two options above.
+
+known limit on FM: in VARA's 2027 FM tables the connect frame differs between
+narrow and wide (in the old tables it is the same). a narrow station and a
+wide station therefore cannot connect to each other on the 2027 waveform;
+set both ends to the same width. xara follows VARA's tables here, and VARA FM
+4.4.1 itself is expected to behave the same way.
+
+status, HF: tested on air. xara connects to VARA HF 4.8.9 and to VARA HF
+4.9.1 on the old waveform (PC clock before 2027), and to VARA HF 4.9.1 on the
+new waveform (PC clock in 2027). xara also connects to xara on air.
+
+status, FM: tested on air. named keyings and the monitor on the new waveform
+have only been tested in simulation. file formats and details are in
+[docs/keying.md](docs/keying.md).
+
+## xara-keygen
+
+`xara-keygen` makes table files for a keying of your own, so a group of
+stations can share a channel and only react to each other. stations hear each
+other only if they loaded the same keying: frames, connect requests and all
+other control codes of any other keying (VARA's included) are ignored.
+
+    xara-keygen --name NAME --out DIR
+
+    --name NAME             name of the keying (A-Z, a-z, 0-9, - _ .)
+    --out DIR               directory to write; gets hf_keying and fm_keying
+
+each name gives one HF keying and one FM keying, written to
+`DIR/hf_keying` and `DIR/fm_keying` (neither may exist with files in it).
+run every station of the group with the one for its mode:
+
+    hf-keying-dir = DIR/hf_keying
+    fm-keying-dir = DIR/fm_keying
+
+a named keying is used whatever the date; `--waveform legacy` turns it off.
+on FM, narrow and wide stations on the same named keying can connect to each
+other, as on the legacy waveform (VARA's 2027 FM tables do not allow it).
+
+the name is the whole definition: the same name gives the same tables on every
+machine, so publishing the name publishes the waveform. this is NOT
+encryption and gives no privacy. on amateur bands, publish the name you use.
+a named keying cannot talk to VARA or to stations on any other keying. the
+exact generator is specified in [docs/keying.md](docs/keying.md).
+
+## xara-monitor
+
+`xara-monitor` listens to VARA HF traffic between other stations and never
+transmits. it is considerably more demanding than `xara` and probably won't run
+on a pi.
+
+    xara-monitor --audio alsa --capture plughw:CARD=Device,DEV=0
+
+options:
+
+    --wav FILE              load from a wav file
+    --stdin RATE            s16le mono at RATE Hz
+
+    --audio BACKEND         pulse, alsa or coreaudio; default coreaudio on macOS, else pulse
+    --capture SOURCE        audio source
+
+    --hf 500|2300|2750      HF bandwidth (default 2300)
+
+    --call CALL             known call (repeatable)
+    --calls FILE            list of known calls, one per line
+    --no-blind              only attempt to resolve known calls
+
+    --hf-keying-dir DIR     HF tables for the 2027 waveform, or a named keying
+    --waveform W            auto, legacy or 2027 (default: auto)
+
+    --ui-port N             read-only web UI on port N (default: off)
+    --ui-addr ADDR          web UI listen addr (default: 127.0.0.1)
+    --ui-host NAME          accept as HTTP Host for UI (repeatable)
+
+    --key-idle MIN          max target idle time (default: 30, 0 disables)
+    --dump                  dump entire payloads
+    --verbose               report unconfirmed blind detections
+    --json                  print newline-delimited JSON records
+    --log FILE              append UTC-timestamped output to FILE
+    --version and --help    guess
+
+## registered mode
+
+run with `xara --registered ...` for higher speeds if you have a registered
+copy of VARA. it is off unless you give the flag.
+
+the `registered` feature is part of the default build. to leave it out,
+build with `--no-default-features` and name the features you want, e.g.
+`--features pulse,alsa`.
+
+## copyright
+
+copyright (c) 2026 x0rro
+
+released under MIT license, see LICENSE
