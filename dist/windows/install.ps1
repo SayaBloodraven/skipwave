@@ -43,7 +43,12 @@ if ($running) {
 New-Item -ItemType Directory -Force $bin | Out-Null
 foreach ($exe in $exes) {
     $dest = Join-Path $bin $exe
-    Copy-Item (Join-Path $from $exe) $dest -Force
+    try {
+        Copy-Item (Join-Path $from $exe) $dest -Force
+    } catch [System.IO.IOException], [System.UnauthorizedAccessException] {
+        # A running copy we could not see above (e.g. started as administrator) holds the file.
+        throw "could not replace ${dest}: is xara running? Stop it (Ctrl-C in its window), then install again"
+    }
     # Files from a downloaded zip carry a "came from the internet" mark; this copy is installed on purpose.
     Unblock-File $dest -ErrorAction SilentlyContinue
 }
