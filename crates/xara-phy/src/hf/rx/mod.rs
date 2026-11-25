@@ -49,15 +49,11 @@ pub fn iq_points(z: &[Complex64]) -> Vec<[f32; 2]> {
     spread(z.len()).map(|i| z[i] / rms).map(|v| [v.re as f32, v.im as f32]).collect()
 }
 
-/// For one bit per symbol (FSK, BPSK): each soft value against its place in the frame, which
-/// draws two horizontal bands, as VARA does for its slow levels.
+/// For FSK: each bit's value, already scaled so a clean one is +1 or -1, against its place in
+/// the frame, which draws two horizontal bands, as VARA does for its slow levels.
 pub fn band_points(v: &[f64]) -> Vec<[f32; 2]> {
     let n = v.len();
-    let m = v.iter().map(|x| x.abs()).sum::<f64>() / n.max(1) as f64;
-    if !(m > 0.0 && m.is_finite()) {
-        return Vec::new();
-    }
-    spread(n).map(|i| [(2.0 * (i as f64 + 0.5) / n as f64 - 1.0) as f32, (v[i] / m).clamp(-2.0, 2.0) as f32]).collect()
+    spread(n).map(|i| [(2.0 * (i as f64 + 0.5) / n as f64 - 1.0) as f32, v[i].clamp(-1.0, 1.0) as f32]).collect()
 }
 
 /// PSK symbols as VARA draws them: QPSK's four points one to a quadrant rather than on
@@ -90,12 +86,12 @@ mod tests {
         let p = iq_points(&qpsk);
         assert_eq!(p.len(), POINTS);
         assert!(p.iter().all(|[x, y]| (x.abs() - 0.707).abs() < 0.01 && (y.abs() - 0.707).abs() < 0.01), "{p:?}");
-        let bits: Vec<f64> = (0..100).map(|k| if k % 3 == 0 { -5.0 } else { 5.0 }).collect();
+        let bits: Vec<f64> = (0..100).map(|k| if k % 3 == 0 { -1.0 } else { 1.0 }).collect();
         let b = band_points(&bits);
         assert_eq!(b.len(), 100);
         assert!(b.iter().all(|[x, y]| x.abs() < 1.0 && (y.abs() - 1.0).abs() < 1e-6));
         assert!(b.windows(2).all(|w| w[0][0] < w[1][0]), "left to right through the frame");
-        assert!(iq_points(&[]).is_empty() && band_points(&[0.0; 4]).is_empty());
+        assert!(iq_points(&[]).is_empty() && band_points(&[]).is_empty());
         let axes: Vec<Complex64> = (0..8).map(|k| Complex64::from_polar(1.0, PI / 2.0 * (k % 4) as f64)).collect();
         let q = psk_points(&axes, 2);
         assert!(q.iter().all(|[x, y]| (x.abs() - 0.707).abs() < 0.01 && (y.abs() - 0.707).abs() < 0.01), "{q:?}");

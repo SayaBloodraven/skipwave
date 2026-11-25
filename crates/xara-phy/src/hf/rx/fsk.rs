@@ -184,6 +184,27 @@ impl FskEngine {
         llr
     }
 
+    /// For the constellation display: each bit's strongest "0" tone against its strongest
+    /// "1" tone, as a share of the two: +1 or -1 for a clean symbol however strong the
+    /// signal, nearer 0 the more noise there is.
+    fn shown(&self, rows: &[Vec<f64>]) -> Vec<f64> {
+        let mut out = Vec::new();
+        for (r, row) in rows.iter().enumerate().filter(|(r, _)| !self.is_pilot[*r]) {
+            let m: Vec<f64> = (0..self.tones).map(|v| row[self.tone(r, GRAY[v])]).collect();
+            for k in 0..self.l.bps {
+                let sh = self.l.bps - 1 - k;
+                let best = |bit| {
+                    m.iter().enumerate().filter(|(i, _)| (i >> sh) & 1 == bit).map(|(_, &e)| e).fold(0.0, f64::max)
+                };
+                let (m0, m1) = (best(0), best(1));
+                if m0 + m1 > 0.0 {
+                    out.push((m0 - m1) / (m0 + m1));
+                }
+            }
+        }
+        out
+    }
+
     pub fn raw_snr(&self, rows: &[Vec<f64>]) -> f64 {
         let ratios: Vec<f64> = self
             .pilot_rows
@@ -236,7 +257,7 @@ impl FskEngine {
             afc_res: sh,
             iterations: out.iterations,
             metric,
-            points: super::band_points(&llr),
+            points: super::band_points(&self.shown(&rows)),
             shape: super::Shape::Bands,
         })
     }

@@ -28,7 +28,8 @@
   bands for FSK, two blobs on a diagonal for BPSK, four for QPSK, a grid for
   QAM; green if the frame decoded, red if not. Out of a link it draws what
   the built-in monitor hears from other stations, labelled with the decoder's
-  bandwidth and the caller when known
+  bandwidth and the caller when known. FSK's bands stay flat however the
+  signal's strength changes across the frame
 - web UI: a Modulation tile names the waveform of the current speed level
   (FSK, "N carriers · QPSK", "OFDM N carriers · 16QAM"); from the NR5P fork
 - `--audio-latency-ms N` (also `audio-latency-ms = N` in the config, and

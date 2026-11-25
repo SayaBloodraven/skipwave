@@ -227,3 +227,41 @@ fn noise_after_a_single_frame_is_not_frame_2() {
     }
     assert!(fails.is_empty(), "{fails:?}");
 }
+
+/// The constellation display's FSK bands stay flat while the signal's strength changes
+/// across the frame (fading, the radio's AGC), as VARA's do: a clean symbol is drawn at
+/// +1 or -1 however strong it arrived.
+#[test]
+fn fsk_bands_do_not_follow_the_signal_strength() {
+    use xara_phy::hf::rx::Shape;
+    let mut rng = Rng::new(11);
+    let mut checked = 0;
+    for bw in Bandwidth::ALL {
+        let m = Modulator::new(bw);
+        for rec in bw.levels().filter(|&r| bw.level(r).is_fsk()) {
+            let frame = random_frame(&mut rng, bw.level(rec).frame_bytes() as usize);
+            let x = burst(&mut rng, &m, rec, &[&frame], 0.002);
+            // Strong at the ends, a fifth as strong in the middle.
+            let n = x.len() as f64;
+            let x: Vec<f64> =
+                x.iter().enumerate().map(|(i, v)| v * (0.2 + 0.8 * (2.0 * i as f64 / n - 1.0).abs())).collect();
+            let mut rx = Receiver::new(bw, &[rec], 1, None);
+            let f = run(&mut rx, &x)
+                .into_iter()
+                .find_map(|e| match e {
+                    Event::Frame(f) if f.frame.ok => Some(f.frame),
+                    _ => None,
+                })
+                .unwrap_or_else(|| panic!("{bw:?} {rec:?} should decode"));
+            assert_eq!(f.shape, Shape::Bands);
+            let depth = |lo: f32, hi: f32| {
+                let v: Vec<f32> = f.points.iter().filter(|[x, _]| (lo..hi).contains(x)).map(|[_, y]| y.abs()).collect();
+                v.iter().sum::<f32>() / v.len().max(1) as f32
+            };
+            let (ends, middle) = ((depth(-1.0, -0.7) + depth(0.7, 1.0)) / 2.0, depth(-0.15, 0.15));
+            assert!(ends > 0.8 && (ends - middle).abs() < 0.1, "{bw:?} {rec:?}: ends {ends}, middle {middle}");
+            checked += 1;
+        }
+    }
+    assert!(checked > 0, "no FSK levels");
+}
