@@ -86,6 +86,10 @@ pub struct Snapshot {
     pub bitrate: Option<Bitrate>,
     pub calls: Vec<String>,
     pub dropped: usize,
+    /// The waveform of the current speed level, e.g. "OFDM 52 carriers · 16QAM".
+    pub modulation: Option<String>,
+    /// The built-in monitor's heard stations, as a JSON array (None without `--monitor`).
+    pub heard: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -94,7 +98,16 @@ pub enum Event {
     Trace(String),
     UnableToConnect,
     TimedOut,
-    Control { what: String, ok: bool },
+    Control {
+        what: String,
+        ok: bool,
+    },
+    /// A line from the built-in monitor: its decoder's bandwidth, the text, and the record as JSON.
+    Monitor {
+        bw: u32,
+        text: String,
+        rec: String,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

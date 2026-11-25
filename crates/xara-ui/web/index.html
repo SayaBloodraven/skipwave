@@ -27,6 +27,7 @@
       <div class="tile"><label>AFC (Hz)</label><b id="afc">-</b></div>
       <div class="tile"><label>Attempts</label><b id="tries">-</b></div>
       <div class="tile"><label>buffer (bytes)</label><b id="buffer">-</b></div>
+      <div class="tile wide"><label>Modulation</label><b id="modulation">-</b></div>
     </div>
   </section>
   <section class="card audio">
@@ -84,7 +85,24 @@
         <option value="2">Modem trace</option>
       </select>
     </div>
-    <ol id="log"></ol>
+    <ol id="log" class="loglist"></ol>
+  </section>
+  <section class="card monitor" id="monitor-card" hidden>
+    <div class="log-head">
+      <h2>Monitor <span class="dim">other stations</span></h2>
+      <select id="mon-detail" aria-label="Monitor detail">
+        <option value="0">Links, CQs, beacons</option>
+        <option value="1">Every frame</option>
+      </select>
+    </div>
+    <div class="heard">
+      <table>
+        <thead><tr><th>Station</th><th>As</th><th>Last</th><th class="n">Frames</th></tr></thead>
+        <tbody id="heard"></tbody>
+      </table>
+      <p id="heard-none" class="hint">Nobody yet: other stations' links, CQs and beacons show here.</p>
+    </div>
+    <ol id="mlog" class="loglist"></ol>
   </section>
   <section class="card settings" id="settings" hidden>
     <div class="card-head">

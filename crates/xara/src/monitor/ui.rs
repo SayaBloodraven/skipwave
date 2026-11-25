@@ -34,6 +34,11 @@ impl Heard {
             Record::Cq { call: Some(c), bw, .. } => (c.clone(), "cq", bw.clone()),
             _ => return,
         };
+        self.note_station(t, name, kind, bw);
+    }
+
+    /// Notes a station heard as `kind` (e.g. "beacon") by name.
+    pub fn note_station(&mut self, t: f64, name: String, kind: &'static str, bw: Option<String>) {
         match self.0.iter_mut().find(|s| s.name == name) {
             Some(s) => {
                 s.last = s.last.max(t);
@@ -53,7 +58,32 @@ impl Heard {
         }
     }
 
-    fn json(&self) -> String {
+    /// Renames stations `named` knows a better name for, merging any that become the same.
+    pub fn rename(&mut self, named: impl Fn(&str) -> Option<String>) {
+        let mut v: Vec<Station> = Vec::with_capacity(self.0.len());
+        for mut s in std::mem::take(&mut self.0) {
+            if let Some(n) = named(&s.name) {
+                s.name = n;
+            }
+            match v.iter_mut().find(|o| o.name == s.name) {
+                Some(o) => {
+                    o.first = o.first.min(s.first);
+                    o.last = o.last.max(s.last);
+                    o.count += s.count;
+                    for k in s.kinds {
+                        if !o.kinds.contains(&k) {
+                            o.kinds.push(k);
+                        }
+                    }
+                    o.bw = o.bw.take().or(s.bw);
+                }
+                None => v.push(s),
+            }
+        }
+        self.0 = v;
+    }
+
+    pub fn json(&self) -> String {
         let mut v: Vec<&Station> = self.0.iter().collect();
         v.sort_by(|a, b| b.last.total_cmp(&a.last));
         let items: Vec<String> = v

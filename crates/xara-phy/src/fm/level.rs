@@ -324,6 +324,11 @@ static WIDE: [Extra; RECORDS] = [
 ];
 
 impl Level {
+    /// What a person would call this level's waveform, e.g. "OFDM 58 carriers · 16QAM".
+    pub fn modulation(&self) -> String {
+        format!("OFDM {} carriers · {}", self.layout.nc, crate::hf::level::constellation(self.layout.bps))
+    }
+
     pub const fn frame_bytes(&self) -> usize {
         self.layout.k as usize / 8
     }

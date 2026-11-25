@@ -286,6 +286,19 @@ impl<M: Modem> Tnc<M> {
         });
     }
 
+    /// Publishes what the built-in monitor heard: on the console and log, and on the web page.
+    pub fn monitor(&mut self, d: crate::monitor::live::Drained) {
+        for h in d.lines {
+            let text = h.line.text.trim_start();
+            self.echo(&format!("monitor {}: {text}", h.bw.hz()));
+            let rec = h.line.rec.json(h.line.t, None, &h.line.text);
+            self.emit(|| Event::Monitor { bw: h.bw.hz(), text: text.to_string(), rec });
+        }
+        if let (Some(json), Some(t)) = (d.heard, &self.telemetry) {
+            t.update(|s| s.heard = Some(json));
+        }
+    }
+
     fn echo(&self, s: &str) {
         if self.echo || crate::log::to_file() {
             crate::log::line(self.echo, format_args!("{:10.3} {s}", secs(self.station.now())));
@@ -311,7 +324,7 @@ impl<M: Modem> Tnc<M> {
         match r {
             Response::Sn(sn) => t.update(|s| s.sn = Some(sn)),
             Response::Bitrate { level, bps, tx } => t.update(|s| s.bitrate = Some(Bitrate { level, bps, tx })),
-            Response::Disconnected => t.update(|s| (s.sn, s.bitrate) = (None, None)),
+            Response::Disconnected => t.update(|s| (s.sn, s.bitrate, s.modulation) = (None, None, None)),
             _ => {}
         }
         t.event(self.station.now(), Event::Host(r));
@@ -505,7 +518,12 @@ impl<M: Modem> Tnc<M> {
                         k.send(cmd.byte(), &data);
                     }
                 }
-                Report::Bitrate { level, bps, tx } => self.say(Response::Bitrate { level, bps, tx }),
+                Report::Bitrate { level, bps, tx, modulation } => {
+                    if let Some(t) = &self.telemetry {
+                        t.update(|s| s.modulation = Some(modulation));
+                    }
+                    self.say(Response::Bitrate { level, bps, tx });
+                }
                 Report::Host(HostEvent::Data(d)) => self.host.data(&d),
                 Report::Host(HostEvent::Disconnected) => {
                     let deferred = self.deferred_mycall.take();

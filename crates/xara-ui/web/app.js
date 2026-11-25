@@ -4,6 +4,8 @@ const SN_WINDOW = 300;
 const NOTABLE = new Set(["connected", "disconnected", "pending", "cancel_pending", "link_registered",
   "registered", "unencrypted_link", "line"]);
 const NOTICES = { timed_out: "Link timed out", unable_to_connect: "Unable to connect" };
+// Monitor records shown with the events; the rest (every control frame and data block) with the host protocol.
+const MONITOR_EVENTS = new Set(["header", "link_end", "cq", "payload", "kiss", "unproto"]);
 
 let control = false;
 let tuning = false;
@@ -13,9 +15,19 @@ let restartAfterSave = false;
 let settingsDirty = false;
 let latestTs = 0;
 let snPoints = [];
+let heardSeen = null;
 let verbosity = Number(pref.get("xara.verbosity", "0"));
 const log = new LogView($("log"), 2000, 600);
 log.filter = (e) => e.level <= verbosity;
+let monDetail = Number(pref.get("xara.monitor_detail", "0"));
+const mlog = new LogView($("mlog"), 2000, 600);
+mlog.filter = (e) => e.level <= monDetail;
+$("mon-detail").value = String(monDetail);
+$("mon-detail").addEventListener("change", (e) => {
+  monDetail = Number(e.target.value);
+  pref.set("xara.monitor_detail", String(monDetail));
+  mlog.render();
+});
 const rx = meter("rx"), tx = meter("tx");
 
 $("verbosity").value = String(verbosity);
@@ -44,6 +56,7 @@ function handle(m) {
       }
       snPoints = [];
       log.reset();
+      mlog.reset();
       wf.reset(m.span);
       break;
     case "waterfall":
@@ -83,6 +96,9 @@ function handle(m) {
     case "trace":
       log.add({ ts: m.ts, cls: "trace", text: m.text, level: 2 });
       break;
+    case "monitor":
+      mlog.add({ ts: m.ts, cls: m.rec.t, text: `${m.bw}  ${m.text}`, level: MONITOR_EVENTS.has(m.rec.t) ? 0 : 1 });
+      break;
   }
 }
 
@@ -90,6 +106,7 @@ function status(s) {
   conn.alive();
   latestTs = s.ts;
   log.setOffset(Date.now() / 1000 - s.ts);
+  mlog.setOffset(Date.now() / 1000 - s.ts);
 
   $("calls").textContent = s.calls.join(" ");
   $("mode").textContent = `${mode.toUpperCase()} ${/^\d+$/.test(s.bw) ? s.bw + " Hz" : s.bw}`;
@@ -107,6 +124,8 @@ function status(s) {
   $("afc").textContent = s.afc === null ? "-" : (s.afc > 0 ? "+" : "") + s.afc.toFixed(1);
   $("tries").textContent = `${s.attempts} / ${s.retries}`;
   $("buffer").textContent = s.buffer;
+  $("modulation").textContent = linked && s.modulation ? s.modulation : "-";
+  showHeard(s.heard);
 
   wf.ptt = s.ptt;
   wf.setPassband(s.passband[0], s.passband[1]);
@@ -117,6 +136,31 @@ function status(s) {
   rx(s.rx);
   tx(s.tx);
   drawSn();
+}
+
+function cell(text, cls) {
+  const td = document.createElement("td");
+  td.textContent = text;
+  if (cls) td.className = cls;
+  return td;
+}
+
+function showHeard(list) {
+  const on = list !== null && list !== undefined;
+  $("monitor-card").hidden = !on;
+  document.body.classList.toggle("has-monitor", on);
+  if (!list) return;
+  const same = heardSeen !== null && list.length === heardSeen.length &&
+    list.every((h, i) => ["name", "last", "count"].every((k) => h[k] === heardSeen[i][k]));
+  if (same) return;
+  heardSeen = list;
+  $("heard-none").hidden = list.length > 0;
+  $("heard").replaceChildren(...list.map((s) => {
+    const tr = document.createElement("tr");
+    const as = s.kinds.join(", ") + (s.bw ? ` ${s.bw}` : "");
+    tr.append(cell(s.name, "mono"), cell(as), cell(log.clock(s.last)), cell(String(s.count), "n"));
+    return tr;
+  }));
 }
 
 function controls(s) {

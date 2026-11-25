@@ -1,3 +1,4 @@
+pub mod live;
 pub mod record;
 pub mod ui;
 

@@ -101,6 +101,8 @@ pub(crate) fn status(s: &Snapshot) -> String {
         .int("buffer", s.buffered as u64)
         .strs("calls", &s.calls)
         .int("dropped", s.dropped as u64)
+        .opt_str("modulation", s.modulation.as_deref())
+        .raw("heard", s.heard.as_deref().unwrap_or("null"))
         .end()
 }
 
@@ -130,6 +132,9 @@ pub(crate) fn event(at: Time, e: &Event) -> String {
         Event::UnableToConnect => o("notice").str("kind", "unable_to_connect").end(),
         Event::TimedOut => o("notice").str("kind", "timed_out").end(),
         Event::Control { what, ok } => o("control").str("what", what).bool("ok", *ok).end(),
+        Event::Monitor { bw, text, rec } => {
+            o("monitor").int("bw", u64::from(*bw)).str("text", text).raw("rec", rec).end()
+        }
     }
 }
 
@@ -195,7 +200,7 @@ mod tests {
         s.rx.feed(&[0.5; 4]);
         assert_eq!(
             status(&s),
-            r#"{"t":"status","ts":1.5,"rx":{"rms":-6.02,"peak":-6.02,"clip":0},"tx":{"rms":-120,"peak":-120,"clip":0},"ptt":true,"busy":false,"tuning":false,"tune_left":0,"drive":0,"state":"Receiving","level":7,"peer":"N1CALL","bw":"2300","passband":[350,2650],"attempts":0,"retries":0,"afc":null,"sn":11.25,"bitrate":{"level":7,"bps":2412,"tx":false},"buffer":0,"calls":["N0CALL"],"dropped":0}"#
+            r#"{"t":"status","ts":1.5,"rx":{"rms":-6.02,"peak":-6.02,"clip":0},"tx":{"rms":-120,"peak":-120,"clip":0},"ptt":true,"busy":false,"tuning":false,"tune_left":0,"drive":0,"state":"Receiving","level":7,"peer":"N1CALL","bw":"2300","passband":[350,2650],"attempts":0,"retries":0,"afc":null,"sn":11.25,"bitrate":{"level":7,"bps":2412,"tx":false},"buffer":0,"calls":["N0CALL"],"dropped":0,"modulation":null,"heard":null}"#
         );
     }
 
@@ -212,6 +217,8 @@ mod tests {
             r#"{"t":"host","ts":2,"line":"CONNECTED A B VIA D NARROW","kind":"connected","caller":"A","answerer":"B","vias":["D"],"bw":"narrow"}"#
         );
         assert_eq!(event(0, &Event::TimedOut), r#"{"t":"notice","ts":0,"kind":"timed_out"}"#);
+        let m = Event::Monitor { bw: 500, text: "CQ N1CALL".into(), rec: r#"{"t":"cq"}"#.into() };
+        assert_eq!(event(48_000, &m), r#"{"t":"monitor","ts":1,"bw":500,"text":"CQ N1CALL","rec":{"t":"cq"}}"#);
         assert_eq!(event(0, &Event::Trace("rx \"x\"".into())), r#"{"t":"trace","ts":0,"text":"rx \"x\""}"#);
     }
 }

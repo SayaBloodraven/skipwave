@@ -8,6 +8,8 @@ use xara::audio::txpath::TxPath;
 use xara::audio::{self, Audio, Backend, Behind};
 use xara::cli::{self, UiArgs, Usage, num};
 use xara::keying;
+use xara::monitor::MonitorOpts;
+use xara::monitor::live::{self, LiveMonitor};
 use xara::ptt::{PttCtl, PttSpec, PttTiming};
 use xara::record::{self, Recorder};
 use xara::say;
@@ -34,6 +36,7 @@ const USAGE: Usage = Usage {
 };
 
 const SECOND_SIGNAL_GRACE: Duration = Duration::from_secs(2);
+const MONITOR_BEHIND_EVERY: Duration = Duration::from_secs(10);
 const EXIT_RESTART_FAILED: u8 = 75;
 const TOKEN_ENV: &str = "XARA_UI_TOKEN";
 const RECORD_PART_ENV: &str = "XARA_RECORD_PART";
@@ -63,6 +66,8 @@ struct Args {
     ptt: Option<PttSpec>,
     timing: PttTiming,
     audio_latency: Duration,
+    monitor: bool,
+    monitor_calls: Vec<String>,
     trusdx_speaker: bool,
     record: Option<PathBuf>,
     log: Option<PathBuf>,
@@ -104,6 +109,8 @@ fn defaults() -> Args {
         ptt: None,
         timing: PttTiming::default(),
         audio_latency: Duration::ZERO,
+        monitor: false,
+        monitor_calls: Vec::new(),
         trusdx_speaker: false,
         record: None,
         log: None,
@@ -166,6 +173,8 @@ fn take(a: &mut Args, k: &str, mut v: impl FnMut() -> Result<String, String>) ->
         "--ptt" => a.ptt = Some(PttSpec::parse(&v()?)?),
         "--ptt-lead-ms" => a.timing.lead = Duration::from_millis(num(k, &v()?)?),
         "--ptt-tail-ms" => a.timing.tail = Duration::from_millis(num(k, &v()?)?),
+        "--monitor" => a.monitor = true,
+        "--monitor-call" => a.monitor_calls.push(cli::call(&v()?)?),
         "--audio-latency-ms" => a.audio_latency = Duration::from_millis(num(k, &v()?)?),
         "--ptt-max-s" => a.timing.max_on = Duration::from_secs(num(k, &v()?)?),
         #[cfg(feature = "trusdx")]
@@ -272,6 +281,12 @@ fn check(a: &Args) -> Result<(), String> {
     }
     if a.timing.lead > Duration::from_secs(1) || a.timing.tail > Duration::from_secs(1) {
         return Err("--ptt-lead-ms and --ptt-tail-ms must be <= 1000".into());
+    }
+    if a.monitor && a.fm.is_some() {
+        return Err("--monitor is for HF; VARA FM has no monitor here".into());
+    }
+    if !a.monitor_calls.is_empty() && !a.monitor {
+        return Err("--monitor-call needs --monitor".into());
     }
     if a.audio_latency > Duration::from_secs(1) {
         return Err("--audio-latency-ms must be <= 1000".into());
@@ -590,9 +605,34 @@ fn serve<M: Modem>(
         }
         None => None,
     };
+    let mut monitor = match a.monitor {
+        true => {
+            let bws = live::bandwidths(a.bw);
+            let mut calls = vec![a.call.clone()];
+            calls.extend(a.monitor_calls.iter().cloned());
+            let opts = MonitorOpts { calls, ..MonitorOpts::default() };
+            let m = LiveMonitor::start(&bws, &opts)?;
+            let hz: Vec<String> = bws.iter().map(|b| b.hz().to_string()).collect();
+            say!("monitor: listening at {} Hz", hz.join(", "));
+            // Show the (empty) Monitor box on the web UI from the start.
+            tnc.monitor(live::Drained { heard: Some("[]".into()), ..live::Drained::default() });
+            Some(m)
+        }
+        false => None,
+    };
+    let mut behind = Instant::now() - MONITOR_BEHIND_EVERY;
     let pumped = pump(a, io.as_mut(), tx, stop, rec, |x, out, s| {
         if let Some(b) = s.budget {
             tnc.set_tx_latency(b.total(), b.lag());
+        }
+        if let Some(m) = &mut monitor {
+            m.feed(x);
+            let d = m.drain();
+            if d.dropped_ms > 0 && behind.elapsed() >= MONITOR_BEHIND_EVERY {
+                behind = Instant::now();
+                say!("monitor: decoders fell behind, skipped {} ms of audio (the modem is not affected)", d.dropped_ms);
+            }
+            tnc.monitor(d);
         }
         tnc.process(x, out);
         tnc.force_ptt_off(s.forced_off);

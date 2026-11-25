@@ -58,6 +58,13 @@ hf = 2300
 #fm-keying-dir = C:\VARA FM
 
 ###
+# built-in monitor (HF): other stations' links, CQs and beacons on the web UI's
+# Heard panel and in the log, at 500 and 2300 Hz, like VARA's monitor
+
+#monitor
+#monitor-call = N0CALL
+
+###
 # web UI. keep settings saved from it in a folder of your own:
 
 #ui-port = 8080

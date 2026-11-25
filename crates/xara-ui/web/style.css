@@ -20,3 +20,17 @@
 #set-msg.bad { color: var(--bad); }
 @media (max-width: 760px) { .set-grid { grid-template-columns: minmax(0, 1fr); } }
 .settings { grid-column: 1 / -1; }
+.tile.wide { grid-column: 1 / -1; }
+.tile.wide b { font-size: 16px; }
+.heard table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.heard th, .heard td { text-align: left; padding: 3px 6px; border-bottom: 1px solid var(--line, rgba(127, 127, 127, 0.2)); }
+.heard .n { text-align: right; font-variant-numeric: tabular-nums; }
+.heard .mono { font-family: ui-monospace, monospace; }
+.monitor .heard { max-height: 150px; overflow-y: auto; margin-top: 8px; }
+.monitor .loglist { height: 300px; }
+.monitor .loglist .cq, .monitor .loglist .header, .monitor .loglist .kiss { color: var(--good); }
+.monitor .loglist .link_end { color: var(--warn); }
+.monitor .loglist .ctrl, .monitor .loglist .data, .monitor .loglist .blind { color: var(--dim); }
+body.has-monitor .log { grid-column: auto; }
+body.has-monitor .log .loglist, .monitor .loglist { height: 450px; }
+@media (max-width: 760px) { body.has-monitor .log { grid-column: 1 / -1; } }

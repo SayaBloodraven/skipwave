@@ -2,6 +2,18 @@
 
 ## unreleased
 
+- `--monitor`: the passive VARA HF decoder built into the modem, on its own
+  audio, at 500 and 2300 Hz (and 2750), like VARA's monitor. heard links, CQs
+  and beacons go to the console and log, the web UI's new Heard panel and
+  its log; `--monitor-call CALL` names calls it may hear. it never delays
+  the modem: it drops audio instead and says so. after the NR5P fork's
+  passive decoder
+- monitor: one line per transmission when several decoders hear it; VarAC
+  beacons shown as call and grid square, and their stations listed in Heard;
+  answerer hashes (`#XXXXXX`) named once their call is heard in the clear.
+  the web UI shows the monitor in its own box beside the log
+- web UI: a Modulation tile names the waveform of the current speed level
+  (FSK, "N carriers · QPSK", "OFDM N carriers · 16QAM"); from the NR5P fork
 - `--audio-latency-ms N` (also `audio-latency-ms = N` in the config, and
   "Audio delay outside xara" on the web UI): allows for audio delay that
   xara cannot measure, such as SDR software or an audio mixer between xara
@@ -21,7 +33,8 @@
   format; serial PTT on COM ports (`rts:COM3`), CM108 PTT by USB id (hidapi),
   rigctld and vox. Ctrl-C, Ctrl-Break and closing the console stop xara
   cleanly. config in `%APPDATA%\xara\xara.conf`; `dist\windows\install.ps1`
-  builds and installs for the user. see BUILDING.md. thanks to the NR5P fork,
+  builds and installs for the user (`install.cmd` runs it from Command
+  Prompt). see BUILDING.md. thanks to the NR5P fork,
   whose Windows port showed the way (virtual cable delay, host port wakeups)
 - Windows: restart from the web UI (Save and restart) works. `xara` runs the
   modem as a child process and starts a fresh one when it restarts, since

@@ -120,6 +120,9 @@ so existing install scripts work unchanged:
     --waveform W            auto, legacy or 2027 (default: auto)
 
     --digi CALL             FM digipeat for CALL (default: off)
+    --monitor               HF: also show other stations' links, CQs and beacons,
+                            at 500 and 2300 Hz (and 2750), like VARA's monitor
+    --monitor-call CALL     name a call the monitor may hear (repeatable)
     --record PATH           record rx, tx and PTT to FLAC (or WAV if .wav)
     --log FILE              append UTC-timestamped output to FILE
     --quiet                 only output warnings and errors
@@ -241,6 +244,24 @@ machine, so publishing the name publishes the waveform. this is NOT
 encryption and gives no privacy. on amateur bands, publish the name you use.
 a named keying cannot talk to VARA or to stations on any other keying. the
 exact generator is specified in [docs/keying.md](docs/keying.md).
+
+## the built-in monitor
+
+`xara --monitor` runs the same passive decoder as `xara-monitor` on the
+modem's own audio, so one program and one sound card both work your links
+and show everyone else's, as VARA's monitor does. it decodes at 500 and
+2300 Hz (and 2750 when the modem runs 2750), since a decoder only reads links
+at its own bandwidth. what it hears goes to the console and log as
+`monitor 500: ...` lines, to the web UI's Heard panel and log, and never to
+the host programs.
+
+VARA sends an answering station's call only as a hash, shown as `#XXXXXX`.
+the monitor names it as soon as that call has been heard in the clear (a CQ,
+a caller's header, a beacon). VarAC beacons are read as call and grid square.
+
+it runs on its own threads and drops audio rather than
+delay the modem if the PC cannot keep up; it needs noticeably more CPU than
+the modem alone.
 
 ## xara-monitor
 

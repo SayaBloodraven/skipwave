@@ -58,6 +58,13 @@ no other libraries. build and install for your user with:
 
     powershell -ExecutionPolicy Bypass -File dist\windows\install.ps1
 
+or from Command Prompt, in the source folder:
+
+    dist\windows\install
+
+(`install.cmd` runs the same script; add `-NoBuild` to install what
+`targetelease` already holds.)
+
 this puts `xara.exe`, `xara-monitor.exe` and `xara-keygen.exe` in
 `%LOCALAPPDATA%\Programs\xara` (added to your PATH) and creates
 `%APPDATA%\xara\xara.conf` from `dist\windows\xara.conf.example` if you
