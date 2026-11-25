@@ -55,7 +55,16 @@ pub enum Report {
         /// How to draw it: "bands" (FSK), "pair" (BPSK) or "grid" (QPSK and up).
         shape: &'static str,
         points: Vec<[f32; 2]>,
+        /// Its S/N in dB, which the display's colour follows, as VARA's does.
+        sn: f64,
     },
+}
+
+/// The S/N of a transmission's frames, as the monitor's lines show it: that of the first
+/// decoded frame, or of the first frame when none decoded.
+pub fn frames_sn(frames: &[&xara_phy::hf::rx::receiver::FrameRx]) -> f64 {
+    let f = frames.iter().find(|f| f.frame.ok).or(frames.first());
+    f.map_or(f64::NAN, |f| f.frame.snr_avg_db.unwrap_or(f.frame.snr_db))
 }
 
 pub trait HostConfig: Clone {

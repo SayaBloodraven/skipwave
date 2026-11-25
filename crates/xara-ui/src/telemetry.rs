@@ -118,6 +118,8 @@ pub enum Event {
         /// Another station's frame heard by the monitor: its decoder's bandwidth and the
         /// caller's call when known. Empty for the link's own frames.
         from: String,
+        /// The frame's S/N in dB, which its colour follows.
+        sn: f64,
     },
 }
 

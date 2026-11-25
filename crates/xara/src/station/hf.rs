@@ -249,8 +249,8 @@ impl Station {
                 if !got.is_empty() {
                     let ok = got.iter().all(|f| f.frame.ok);
                     let points = got.iter().flat_map(|f| f.frame.points.iter().copied()).collect();
-                    let shape = got[0].frame.shape.name();
-                    self.c.reports.push_back(Report::Constellation { ok, shape, points });
+                    let (shape, sn) = (got[0].frame.shape.name(), super::frames_sn(&got));
+                    self.c.reports.push_back(Report::Constellation { ok, shape, points, sn });
                 }
                 if was == State::Receiving && decoded.len() == 2 && decoded[0] {
                     self.report_bitrate(t.record, false);

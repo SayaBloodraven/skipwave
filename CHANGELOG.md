@@ -26,7 +26,8 @@
 - web UI: a Constellation box beside the S/N history shows the symbols of
   each data frame received, drawn after the frame as VARA does: two
   bands for FSK, two blobs on a diagonal for BPSK, four for QPSK, a grid for
-  QAM; green if the frame decoded, red if not. Out of a link it draws what
+  QAM; coloured by the frame's S/N as VARA's are (green from -10 dB, yellow
+  from -15 dB, red below), with the S/N and whether it decoded above the box. Out of a link it draws what
   the built-in monitor hears from other stations, labelled with the decoder's
   bandwidth and the caller when known. FSK's bands stay flat however the
   signal's strength changes across the frame, and fill the box when the frame

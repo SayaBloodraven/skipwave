@@ -304,7 +304,7 @@ impl<M: Modem> Tnc<M> {
                 Some(c) => format!("{} · {c}", bw.hz()),
                 None => bw.hz().to_string(),
             };
-            self.emit(|| Event::Constellation { ok: s.ok, shape: s.shape, points: s.points, from });
+            self.emit(|| Event::Constellation { ok: s.ok, shape: s.shape, points: s.points, from, sn: s.sn });
         }
     }
 
@@ -527,8 +527,8 @@ impl<M: Modem> Tnc<M> {
                         k.send(cmd.byte(), &data);
                     }
                 }
-                Report::Constellation { ok, shape, points } => {
-                    self.emit(|| Event::Constellation { ok, shape, points, from: String::new() })
+                Report::Constellation { ok, shape, points, sn } => {
+                    self.emit(|| Event::Constellation { ok, shape, points, from: String::new(), sn })
                 }
                 Report::Bitrate { level, bps, tx, modulation } => {
                     if let Some(t) = &self.telemetry {

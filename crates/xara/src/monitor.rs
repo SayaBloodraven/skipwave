@@ -205,6 +205,8 @@ pub struct Seen {
     pub points: Vec<[f32; 2]>,
     /// The caller's call, when the transmission carried its session header.
     pub call: Option<String>,
+    /// Its S/N in dB, as the monitor's lines show it.
+    pub sn: f64,
 }
 
 impl Seen {
@@ -216,6 +218,7 @@ impl Seen {
             shape: first.frame.shape.name(),
             points: got.iter().flat_map(|f| f.frame.points.iter().copied()).collect(),
             call: None,
+            sn: crate::station::frames_sn(&got),
         })
     }
 }

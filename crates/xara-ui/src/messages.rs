@@ -135,7 +135,7 @@ pub(crate) fn event(at: Time, e: &Event) -> String {
         Event::Monitor { bw, text, rec } => {
             o("monitor").int("bw", u64::from(*bw)).str("text", text).raw("rec", rec).end()
         }
-        Event::Constellation { ok, shape, points, from } => {
+        Event::Constellation { ok, shape, points, from, sn } => {
             // Hundredths, flattened: x0,y0,x1,y1,...
             let p: Vec<String> =
                 points.iter().flatten().map(|v| ((v * 100.0).round() as i32).clamp(-999, 999).to_string()).collect();
@@ -143,6 +143,7 @@ pub(crate) fn event(at: Time, e: &Event) -> String {
                 .bool("ok", *ok)
                 .str("shape", shape)
                 .str("from", from)
+                .opt2("sn", sn.is_finite().then_some(*sn))
                 .raw("p", &format!("[{}]", p.join(",")))
                 .end()
         }
@@ -229,10 +230,10 @@ mod tests {
         );
         assert_eq!(event(0, &Event::TimedOut), r#"{"t":"notice","ts":0,"kind":"timed_out"}"#);
         let points = vec![[1.0, -0.5], [-0.004, 12.0]];
-        let c = Event::Constellation { ok: true, shape: "grid", points, from: "500 · N0CALL".into() };
+        let c = Event::Constellation { ok: true, shape: "grid", points, from: "500 · N0CALL".into(), sn: -9.6 };
         assert_eq!(
             event(0, &c),
-            r#"{"t":"constellation","ts":0,"ok":true,"shape":"grid","from":"500 · N0CALL","p":[100,-50,0,999]}"#
+            r#"{"t":"constellation","ts":0,"ok":true,"shape":"grid","from":"500 · N0CALL","sn":-9.6,"p":[100,-50,0,999]}"#
         );
         let m = Event::Monitor { bw: 500, text: "CQ N1CALL".into(), rec: r#"{"t":"cq"}"#.into() };
         assert_eq!(event(48_000, &m), r#"{"t":"monitor","ts":1,"bw":500,"text":"CQ N1CALL","rec":{"t":"cq"}}"#);
