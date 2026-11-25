@@ -171,7 +171,10 @@ impl Audio {
         self.rows.clear();
         let (wanted, wf, rows) = (self.wanted, &mut self.wf, &mut self.rows);
         src.audio(&mut |block| {
-            if wanted {
+            if block.is_empty() {
+                // Audio was lost on the way here: don't join the two sides.
+                wf.reset();
+            } else if wanted {
                 wf.feed(block, rows);
             }
         });

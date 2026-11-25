@@ -29,6 +29,15 @@ const CQ_REPEAT_S: f64 = 10.0;
 /// Control frames, broadcast announcements and KISS frames also decode at every bandwidth: the
 /// same one from another decoder within this many seconds is the same transmission.
 const SAME_S: f64 = 3.0;
+/// How long recent frames are remembered for the above, counted from the newest line any
+/// decoder has reported: a decoder may run up to `QUEUE` (10 s) behind another.
+const KEEP_S: f64 = 30.0;
+/// A broadcast read by one decoder spans from its announcement to its last data; another
+/// decoder's link records inside that span (give or take this much) are its misreading of
+/// the same waveform: a 2300 Hz beacon read by the 500 Hz decoder as a CONNECT and data.
+const BC_SLACK_S: f64 = 1.5;
+/// An announcement whose data has not been reported yet is taken to last at most this long.
+const BC_OPEN_S: f64 = 12.0;
 /// Callsign-shaped pieces of decoded text kept for naming answerers: bounded.
 const CANDIDATES: usize = 20_000;
 
@@ -46,6 +55,12 @@ struct Out {
     heard_changed: bool,
     recent_cq: Vec<(String, f64)>,
     recent: Vec<(String, Bandwidth, f64)>,
+    /// The newest line time any decoder has reported.
+    newest: f64,
+    /// Broadcasts heard: the decoder that read each, and the span it took on the air.
+    broadcasts: Vec<(Bandwidth, f64, f64)>,
+    /// The answerer names of links another decoder made up from a broadcast.
+    phantoms: VecDeque<String>,
     /// VARA sends an answerer's call only as a 24-bit hash. Every callsign-shaped piece of
     /// text heard in the clear (CQs, callers' headers, beacons, link text) is hashed the same
     /// way, so a hash can be shown as the call once that call has been heard anywhere.
@@ -168,17 +183,70 @@ impl Out {
         t
     }
 
+    /// Notes a broadcast `r` read by the decoder at `bw`.
+    fn note_broadcast(&mut self, bw: Bandwidth, t: f64, r: &Record) {
+        let open = |&(b, s, e): &(Bandwidth, f64, f64)| b == bw && s <= t && t <= e;
+        match r {
+            Record::Unproto { .. } => self.broadcasts.push((bw, t - BC_SLACK_S, t + BC_OPEN_S)),
+            Record::Kiss { .. } => match self.broadcasts.iter_mut().rev().find(|s| open(s)) {
+                Some(s) => s.2 = t + BC_SLACK_S,
+                None => self.broadcasts.push((bw, t - BC_SLACK_S, t + BC_SLACK_S)),
+            },
+            _ => {}
+        }
+        let old = self.newest - KEEP_S;
+        self.broadcasts.retain(|&(_, _, e)| e >= old);
+    }
+
+    /// Whether `r`, from the decoder at `bw`, is a link record made up from another
+    /// decoder's broadcast; remembers the made-up link so its end is not shown either.
+    fn phantom(&mut self, bw: Bandwidth, t: f64, r: &Record) -> bool {
+        let named = |p: &VecDeque<String>, n: &str| p.iter().any(|x| x == n);
+        match r {
+            Record::LinkEnd { caller, answerer, .. } => {
+                return named(&self.phantoms, answerer) || named(&self.phantoms, caller);
+            }
+            Record::Learned { key, .. } | Record::Dropped { key, .. } if named(&self.phantoms, &key.name) => {
+                return true;
+            }
+            Record::Ctrl { .. }
+            | Record::Data { .. }
+            | Record::Payload { .. }
+            | Record::Header { .. }
+            | Record::Learned { .. }
+            | Record::Blind { .. } => {}
+            _ => return false,
+        }
+        if !self.broadcasts.iter().any(|&(b, s, e)| b != bw && s <= t && t <= e) {
+            return false;
+        }
+        if let Record::Ctrl { key, .. } = r {
+            if self.phantoms.len() >= 32 {
+                self.phantoms.pop_front();
+            }
+            self.phantoms.push_back(key.name.clone());
+        }
+        true
+    }
+
     fn take(&mut self, bw: Bandwidth, mut l: Line) {
+        self.newest = self.newest.max(l.t);
+        self.note_broadcast(bw, l.t, &l.rec);
+        if self.phantom(bw, l.t, &l.rec) {
+            return;
+        }
         if let Record::Cq { line, .. } = &l.rec {
-            self.recent_cq.retain(|(_, t)| l.t - t < CQ_REPEAT_S);
-            if self.recent_cq.iter().any(|(c, _)| c == line) {
+            let old = self.newest - KEEP_S;
+            self.recent_cq.retain(|(_, t)| *t >= old);
+            if self.recent_cq.iter().any(|(c, t)| c == line && (l.t - t).abs() < CQ_REPEAT_S) {
                 return;
             }
             self.recent_cq.push((line.clone(), l.t));
         }
         if let Some(k) = same_key(&l.rec) {
-            self.recent.retain(|(_, _, t)| (l.t - t).abs() < SAME_S);
-            if self.recent.iter().any(|(r, b, _)| *r == k && *b != bw) {
+            let old = self.newest - KEEP_S;
+            self.recent.retain(|(_, _, t)| *t >= old);
+            if self.recent.iter().any(|(r, b, t)| *r == k && *b != bw && (l.t - t).abs() < SAME_S) {
                 return;
             }
             self.recent.push((k, bw, l.t));
@@ -377,6 +445,86 @@ mod tests {
         o.take(Bandwidth::Hz500, Line { t: 30.0, text: ctrl.text(), rec: ctrl });
         let last = &o.lines.back().unwrap().line.text;
         assert!(last.contains("KQ4QWH") && !last.contains('#'), "{last}");
+    }
+
+    /// What was seen on the air: a 2300 Hz VarAC beacon, which the 500 Hz decoder took for
+    /// a CONNECT to "#CD809D" followed by that link's data, and later ended.
+    #[test]
+    fn a_broadcast_is_not_made_into_a_link_by_another_decoder() {
+        use super::super::record::KeyRef;
+        use xara_phy::hf::ctrl::{Fmt, Role};
+        use xara_phy::hf::rx::blind::Key;
+        let ctrl = |name: &str, t: f64| {
+            let h = u32::from_str_radix(name.trim_start_matches('#'), 16).unwrap_or(1);
+            let key = KeyRef { key: Key::Answerer(h), name: name.into() };
+            let rec = Record::Ctrl {
+                sender: Role::Caller,
+                code: 31,
+                fmt: Fmt::F0,
+                hits: 31,
+                total: 31,
+                snr: Some(-0.5),
+                df: 1.5,
+                blind: false,
+                key,
+            };
+            Line { t, text: rec.text(), rec }
+        };
+        let data = |t: f64| {
+            let rec = Record::Data { level: 2, frames: "[+]".into(), sn: Some(-1.2), afc: 1.3, sender: None };
+            Line { t, text: rec.text(), rec }
+        };
+        let end = |answerer: &str, t: f64| {
+            let rec = Record::LinkEnd {
+                caller: "?".into(),
+                answerer: answerer.into(),
+                why: "new connect".into(),
+                secs: 7.2,
+                bytes: [0, 19, 0],
+            };
+            Line { t, text: rec.text(), rec }
+        };
+        let unproto = |t: f64| {
+            let rec = Record::Unproto { code: 47, fmt: Fmt::F0, hits: 31, snr: -4.2 };
+            Line { t, text: rec.text(), rec }
+        };
+        let kiss = |t: f64| {
+            let rec = Record::Kiss { cmd: 2, preview: String::new(), data: b"20OEM69VXWR9R       ".to_vec() };
+            Line { t, text: "KISS".into(), rec }
+        };
+        let (n, w) = (Bandwidth::Hz500, Bandwidth::Hz2300);
+        let mut o = Out::default();
+        // Broadcasts are released within a second; link records only after their hold.
+        o.take(w, unproto(100.0));
+        o.take(w, kiss(105.0));
+        o.take(n, ctrl("#CD809D", 100.0));
+        o.take(n, data(105.8));
+        // The real link that follows, three seconds later.
+        o.take(n, ctrl("VE3OOZ", 108.0));
+        o.take(n, end("#CD809D", 108.0));
+        o.take(n, data(110.0));
+        let got: Vec<_> = o.lines.iter().map(|h| (h.bw, h.line.t, h.line.rec.kind())).collect();
+        assert_eq!(
+            got,
+            [(w, 100.0, "unproto"), (w, 105.0, "kiss"), (n, 108.0, "ctrl"), (n, 110.0, "data")],
+            "{:#?}",
+            o.lines
+        );
+        assert!(!o.heard.json().contains("CD809D"), "{}", o.heard.json());
+    }
+
+    #[test]
+    fn a_decoder_running_behind_is_still_deduplicated() {
+        let unproto = |t| {
+            let rec = Record::Unproto { code: 47, fmt: xara_phy::hf::ctrl::Fmt::F0, hits: 31, snr: 40.0 };
+            Line { t, text: rec.text(), rec }
+        };
+        let mut o = Out::default();
+        o.take(Bandwidth::Hz500, unproto(21.4));
+        o.take(Bandwidth::Hz500, unproto(41.4));
+        o.take(Bandwidth::Hz2300, unproto(21.4));
+        o.take(Bandwidth::Hz2300, unproto(41.4));
+        assert_eq!(o.lines.len(), 2, "{:#?}", o.lines);
     }
 
     #[test]

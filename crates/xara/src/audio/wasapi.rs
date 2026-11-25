@@ -17,10 +17,10 @@ use std::time::{Duration, Instant};
 use windows::Win32::Devices::FunctionDiscovery::PKEY_Device_FriendlyName;
 use windows::Win32::Foundation::{CloseHandle, HANDLE, WAIT_OBJECT_0};
 use windows::Win32::Media::Audio::{
-    AUDCLNT_BUFFERFLAGS_SILENT, AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM,
-    AUDCLNT_STREAMFLAGS_EVENTCALLBACK, AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY, DEVICE_STATE_ACTIVE, EDataFlow,
-    IAudioCaptureClient, IAudioClient, IAudioRenderClient, IMMDevice, IMMDeviceEnumerator, MMDeviceEnumerator,
-    WAVE_FORMAT_PCM, WAVEFORMATEX, eCapture, eConsole, eRender,
+    AUDCLNT_BUFFERFLAGS_DATA_DISCONTINUITY, AUDCLNT_BUFFERFLAGS_SILENT, AUDCLNT_SHAREMODE_SHARED,
+    AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM, AUDCLNT_STREAMFLAGS_EVENTCALLBACK, AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY,
+    DEVICE_STATE_ACTIVE, EDataFlow, IAudioCaptureClient, IAudioClient, IAudioRenderClient, IMMDevice,
+    IMMDeviceEnumerator, MMDeviceEnumerator, WAVE_FORMAT_PCM, WAVEFORMATEX, eCapture, eConsole, eRender,
 };
 use windows::Win32::System::Com::{
     CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree, STGM_READ,
@@ -56,6 +56,10 @@ struct State {
     writing: bool,
     overruns: u64,
     underruns: u64,
+    /// Times Windows reported a break in the capture (audio it lost before handing it over).
+    gaps: u64,
+    /// Captured samples at full scale: the receive audio is clipping.
+    clipped: u64,
     failed: Option<String>,
 }
 
@@ -85,10 +89,13 @@ impl Shared {
         self.moved.notify_all();
     }
 
-    fn captured(&self, x: impl Iterator<Item = i16>) {
+    fn captured(&self, x: impl Iterator<Item = i16>, gap: bool) {
         let mut st = lock(&self.state);
         st.heard = true;
-        st.rx.extend(x);
+        st.gaps += u64::from(gap);
+        let mut clipped = 0;
+        st.rx.extend(x.inspect(|&v| clipped += u64::from(v >= i16::MAX - 1 || v <= i16::MIN + 1)));
+        st.clipped += clipped;
         let over = st.rx.len().saturating_sub(RX_LIMIT);
         if over > 0 {
             st.rx.drain(..over);
@@ -306,10 +313,11 @@ fn run_capture(sh: &Shared, c: &Client) -> windows::core::Result<()> {
                 let (mut data, mut frames, mut flags) = (std::ptr::null_mut(), 0u32, 0u32);
                 cap.GetBuffer(&mut data, &mut frames, &mut flags, None, None)?;
                 let n = frames as usize;
+                let gap = flags & AUDCLNT_BUFFERFLAGS_DATA_DISCONTINUITY.0 as u32 != 0;
                 if flags & AUDCLNT_BUFFERFLAGS_SILENT.0 as u32 != 0 || data.is_null() {
-                    sh.captured(std::iter::repeat_n(0, n));
+                    sh.captured(std::iter::repeat_n(0, n), gap);
                 } else {
-                    sh.captured(std::slice::from_raw_parts(data.cast::<i16>(), n).iter().copied());
+                    sh.captured(std::slice::from_raw_parts(data.cast::<i16>(), n).iter().copied(), gap);
                 }
                 cap.ReleaseBuffer(frames)?;
             }
@@ -403,6 +411,8 @@ pub struct WasapiIo {
     rec: Stream,
     capture: String,
     overruns: Report,
+    gaps: Report,
+    clipped: Report,
     play: Option<Play>,
 }
 
@@ -434,6 +444,8 @@ impl WasapiIo {
             rec,
             capture: rec_dev.map_or("default".into(), |d| d.name),
             overruns: Report::default(),
+            gaps: Report::default(),
+            clipped: Report::default(),
             play: None,
         };
         if let Some((d, buf)) = play_dev {
@@ -492,10 +504,19 @@ impl Audio for WasapiIo {
         for (v, s) in x.iter_mut().zip(st.rx.drain(..n)) {
             *v = s;
         }
-        let overruns = st.overruns;
+        let (overruns, gaps, clipped) = (st.overruns, st.gaps, st.clipped);
         drop(st);
         if self.overruns.due(overruns) {
             say!("wasapi capture {:?}: overrun, dropped audio ({overruns} so far)", self.capture);
+        }
+        if self.gaps.due(gaps) {
+            say!("wasapi capture {:?}: Windows lost some audio before xara got it ({gaps} so far)", self.capture);
+        }
+        if self.clipped.due(clipped) {
+            say!(
+                "wasapi capture {:?}: receive audio is clipping, turn it down ({clipped} samples so far)",
+                self.capture
+            );
         }
         Ok(())
     }
@@ -592,14 +613,19 @@ mod tests {
         let sh = Shared::new();
         let block: Vec<i16> = (0..BLOCK as i16).collect();
         for _ in 0..RX_LIMIT / BLOCK + 2 {
-            sh.captured(block.iter().copied());
+            sh.captured(block.iter().copied(), false);
         }
         let st = lock(&sh.state);
         assert_eq!((st.rx.len(), st.overruns), (RX_LIMIT, 0));
         drop(st);
         lock(&sh.state).reading = true;
-        sh.captured(block[..100].iter().copied());
+        sh.captured(block[..100].iter().copied(), false);
         let st = lock(&sh.state);
         assert_eq!((st.rx.len(), st.overruns, st.rx[0]), (RX_LIMIT, 1, 100));
+        assert_eq!((st.gaps, st.clipped), (0, 0));
+        drop(st);
+        sh.captured([0, i16::MAX, 5, i16::MIN, -7].into_iter(), true);
+        let st = lock(&sh.state);
+        assert_eq!((st.gaps, st.clipped), (1, 2));
     }
 }

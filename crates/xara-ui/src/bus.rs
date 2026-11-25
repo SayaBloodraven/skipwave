@@ -2,7 +2,8 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, SyncSender, TrySendError, sync_channel};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-pub(crate) const AUDIO_QUEUE: usize = 64;
+/// Audio blocks (10 ms each) the UI may fall behind before audio is dropped: 3 s.
+pub(crate) const AUDIO_QUEUE: usize = 300;
 
 pub trait Source: Send + 'static {
     fn events(&mut self) -> Vec<String>;
@@ -17,6 +18,8 @@ pub struct Publisher<E = String, S = String> {
     audio: SyncSender<Vec<f32>>,
     want_audio: Arc<AtomicBool>,
     dropped: Arc<AtomicUsize>,
+    /// Audio was dropped and the subscriber has not been told yet.
+    audio_gap: AtomicBool,
 }
 
 pub struct Subscriber<E = String, S = String> {
@@ -34,7 +37,14 @@ pub fn channel<E, S: Default>(queue: usize) -> (Publisher<E, S>, Subscriber<E, S
     let want = Arc::new(AtomicBool::new(false));
     let dropped = Arc::new(AtomicUsize::new(0));
     (
-        Publisher { events: tx, state: state.clone(), audio: atx, want_audio: want.clone(), dropped: dropped.clone() },
+        Publisher {
+            events: tx,
+            state: state.clone(),
+            audio: atx,
+            want_audio: want.clone(),
+            dropped: dropped.clone(),
+            audio_gap: AtomicBool::new(false),
+        },
         Subscriber { events: rx, state, audio: arx, want_audio: want, dropped },
     )
 }
@@ -66,9 +76,21 @@ impl<E, S> Publisher<E, S> {
         self.want_audio.load(Ordering::Relaxed)
     }
 
+    /// Queues a block for the waterfall. When the queue was full and audio had to be dropped,
+    /// an empty block goes first, so the waterfall starts afresh instead of joining audio
+    /// from either side of the gap (which draws a line across the whole width).
     pub fn audio(&self, x: &[f64]) {
-        if self.wants_audio() {
-            let _ = self.audio.try_send(x.iter().map(|&v| v as f32).collect());
+        if !self.wants_audio() {
+            return;
+        }
+        if self.audio_gap.load(Ordering::Relaxed) {
+            if self.audio.try_send(Vec::new()).is_err() {
+                return;
+            }
+            self.audio_gap.store(false, Ordering::Relaxed);
+        }
+        if let Err(TrySendError::Full(_)) = self.audio.try_send(x.iter().map(|&v| v as f32).collect()) {
+            self.audio_gap.store(true, Ordering::Relaxed);
         }
     }
 }
@@ -149,5 +171,10 @@ mod tests {
         }
         Source::audio(&mut s, &mut |b| got.push(b.to_vec()));
         assert_eq!((got.len(), &got[0]), (AUDIO_QUEUE, &vec![0.25f32; 2]));
+        // What was dropped is marked by an empty block before the audio after it.
+        got.clear();
+        p.audio(&[0.75; 2]);
+        Source::audio(&mut s, &mut |b| got.push(b.to_vec()));
+        assert_eq!(got, [vec![], vec![0.75f32; 2]]);
     }
 }

@@ -12,6 +12,17 @@
   beacons shown as call and grid square, and their stations listed in Heard;
   answerer hashes (`#XXXXXX`) named once their call is heard in the clear.
   the web UI shows the monitor in its own box beside the log
+- monitor: beacons and CQs are shown about a second after they end instead
+  of ten; the link receiver's copy of a broadcast frame is no longer shown as
+  a link's data or pinned on an answerer (the phantom "#197FB5" that counted
+  every beacon); nor does the 500 Hz decoder turn a 2300 Hz beacon into a
+  CONNECT to a made-up answerer ("#CD809D") with data and a link end; the
+  same frame from two decoders is still shown once when one runs behind
+- web UI: the waterfall no longer draws a line across its whole width when
+  the page falls behind and audio for it is dropped; it starts afresh after
+  the gap, and has 3 s of slack instead of 0.6 s
+- Windows: the console says when the receive audio is clipping or Windows
+  lost capture audio before xara got it
 - web UI: a Modulation tile names the waveform of the current speed level
   (FSK, "N carriers · QPSK", "OFDM N carriers · 16QAM"); from the NR5P fork
 - `--audio-latency-ms N` (also `audio-latency-ms = N` in the config, and

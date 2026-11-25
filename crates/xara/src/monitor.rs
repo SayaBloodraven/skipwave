@@ -29,6 +29,12 @@ const DELAY3: i64 = 6 * S3;
 const RESCAN3: i64 = 20 * S3;
 const FIRST_CONNECT_REQS: [u32; 3] = [CONNECT_REQ_2300, CONNECT_REQ_500, CONNECT_REQ_2750];
 const HOLD3: i64 = 4 * S3;
+/// Broadcasts (beacons, CQs and their announcements) carry everything in themselves: they are
+/// shown after this, not after the hold links need to resolve who is talking.
+const BC_HOLD3: i64 = S3;
+/// How close in time a link receiver's control detection must be to a broadcast one to be the
+/// same frame.
+const SAME_CTRL3: i64 = 4 * SYM3;
 const SPAN_KEEP3: i64 = 60 * S3;
 const VOTE_WINDOW3: i64 = 120 * S3;
 const REPEAT_WINDOW3: i64 = 60 * S3;
@@ -182,6 +188,16 @@ pub struct Monitor {
     link: Option<Link>,
     out: VecDeque<Line>,
     next_sweep: i64,
+    /// What the broadcast receiver read lately (time, frame bytes), and when it heard broadcast
+    /// control frames: the link receiver reads the same waveform at 500 Hz, and its copies of
+    /// these are not shown (they would look like a link's data, or an answerer's frames).
+    bc_frames: VecDeque<(i64, Vec<u8>)>,
+    bc_ctrl: VecDeque<i64>,
+}
+
+/// Broadcast records, shown without the links' hold.
+fn is_broadcast(e: &Ev) -> bool {
+    matches!(e, Ev::Rec(Record::Unproto { .. } | Record::Kiss { .. } | Record::Cq { .. }))
 }
 
 fn dir(sender: Option<Role>) -> usize {
@@ -314,6 +330,8 @@ impl Monitor {
             link: None,
             out: VecDeque::new(),
             next_sweep: SWEEP3,
+            bc_frames: VecDeque::new(),
+            bc_ctrl: VecDeque::new(),
         };
         for c in o.names.iter().chain(&o.calls) {
             let c = c.to_ascii_uppercase();
@@ -559,8 +577,8 @@ impl Monitor {
             self.pending.extend(c);
         }
         self.run_pending(false);
-        let h = self.end3() - DELAY3 - HOLD3;
-        self.release(h);
+        let end = self.end3();
+        self.release(end - DELAY3 - HOLD3, end - BC_HOLD3);
         self.sweep();
     }
 
@@ -573,7 +591,7 @@ impl Monitor {
         }
         self.drain_bc();
         self.run_pending(true);
-        self.release(i64::MAX);
+        self.release(i64::MAX, i64::MAX);
         let end = self.end3();
         if self.link.is_some() {
             self.end_link(end, "end of input");
@@ -581,20 +599,37 @@ impl Monitor {
         self.emit(end, Record::Summary(self.stats.clone()));
     }
 
-    fn release(&mut self, horizon: i64) {
-        if !self.queue.iter().any(|e| e.0 <= horizon) {
+    /// Shows what is due: link events up to `horizon`, broadcasts up to `bc_horizon`.
+    fn release(&mut self, horizon: i64, bc_horizon: i64) {
+        let due = |e: &(i64, u64, Ev)| e.0 <= horizon || (is_broadcast(&e.2) && e.0 <= bc_horizon);
+        if !self.queue.iter().any(due) {
             return;
         }
         self.queue.sort_by_key(|e| (e.0, e.1));
-        let n = self.queue.partition_point(|e| e.0 <= horizon);
-        let ready: Vec<(i64, u64, Ev)> = self.queue.drain(..n).collect();
+        let (ready, keep): (Vec<_>, Vec<_>) = std::mem::take(&mut self.queue).into_iter().partition(due);
+        self.queue = keep;
         for (t3, _, ev) in ready {
             match ev {
+                Ev::Ctrl { det, .. } if self.bc_ctrl.iter().any(|&t| (t - det.t_end).abs() <= SAME_CTRL3) => {}
                 Ev::Ctrl { det, sender, key, blind } => self.show_ctrl(&det, sender, key, blind),
+                Ev::Tx(t) if self.broadcast_copy(&t) => {}
                 Ev::Tx(t) => self.show_tx(&t),
                 Ev::Rec(r) => self.emit(t3, r),
             }
         }
+        let keep = self.end3() - SPAN_KEEP3;
+        while self.bc_frames.front().is_some_and(|f| f.0 < keep) {
+            self.bc_frames.pop_front();
+        }
+        while self.bc_ctrl.front().is_some_and(|&t| t < keep) {
+            self.bc_ctrl.pop_front();
+        }
+    }
+
+    /// Whether every good frame of a link-receiver transmission is one the broadcast receiver read.
+    fn broadcast_copy(&self, t: &Transmission) -> bool {
+        let mut ok = t.frames.iter().filter(|f| f.frame.ok && !f.missing).peekable();
+        ok.peek().is_some() && ok.all(|f| self.bc_frames.iter().any(|(_, b)| *b == f.frame.bytes))
     }
 
     fn explained(&self, c: &Candidate) -> bool {
@@ -893,6 +928,7 @@ impl Monitor {
         match ev {
             Event::Ctrl(c) => {
                 let d = &c.det;
+                self.bc_ctrl.push_back(d.t_end);
                 if self.bc.on_ctrl(d.code, c.t_end48()) {
                     let rec = Record::Unproto { code: d.code, fmt: d.fmt, hits: d.hits, snr: d.snr_norm };
                     self.push(d.t_end, Ev::Rec(rec));
@@ -900,6 +936,7 @@ impl Monitor {
             }
             Event::Tx(t) => {
                 for f in t.frames.iter().filter(|f| f.frame.ok && !f.missing) {
+                    self.bc_frames.push_back((t.t_end, f.frame.bytes.clone()));
                     let sn = f.frame.snr_avg_db.unwrap_or(f.frame.snr_db);
                     self.bc.on_frame(t.record, &f.frame.bytes, sn, f.t_end48());
                 }
