@@ -1,12 +1,16 @@
 # Builds the ready-built Windows zip to hand to other people: the three programs, the
-# installer and uninstaller, a settings example, a readme and the licence. Nobody needs
-# Rust to use it.
+# installer and uninstaller, a settings example, a readme, the setup guide, the licence and
+# the notices of the libraries built in. Nobody needs Rust to use it. Also writes the
+# matching source zip (the committed tree), to hand out beside it.
 #
 #   powershell -ExecutionPolicy Bypass -File scripts\package_windows.ps1
 #   (or scripts\package_windows.cmd from Command Prompt)
 #
-# Writes target\dist\xara-VERSION-windows-x64.zip. The C runtime is linked in statically,
-# so the programs run without the Visual C++ redistributable.
+# Writes target\dist\xara-VERSION-windows-x64.zip and xara-VERSION-src.zip. The notices
+# come from dist\windows\THIRD-PARTY-NOTICES.txt; after changing dependencies, regenerate it:
+#   python scripts\third_party_notices.py > dist\windows\THIRD-PARTY-NOTICES.txt
+# The C runtime is linked in statically, so the programs run without the Visual C++
+# redistributable.
 $ErrorActionPreference = 'Stop'
 
 $root = Resolve-Path (Join-Path $PSScriptRoot '..')
@@ -45,6 +49,7 @@ function Copy-Text($from, $to) {
 }
 Copy-Text (Join-Path $win 'README-windows.txt') (Join-Path $stage 'README.txt')
 Copy-Text (Join-Path $root 'LICENSE') (Join-Path $stage 'LICENSE.txt')
+Copy-Text (Join-Path $win 'THIRD-PARTY-NOTICES.txt') (Join-Path $stage 'THIRD-PARTY-NOTICES.txt')
 
 $zip = Join-Path $dist "$name.zip"
 if (Test-Path $zip) { Remove-Item $zip -Force }
@@ -66,3 +71,16 @@ $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
 Write-Host ""
 Write-Host "wrote $zip"
 Write-Host "sha256 $hash"
+
+# The source of what was built: the committed tree. Uncommitted changes are not in it.
+$src = Join-Path $dist "xara-$version-src.zip"
+if (Test-Path $src) { Remove-Item $src -Force }
+Push-Location $root
+try {
+    if (git status --porcelain) { Write-Warning "uncommitted changes: the source zip holds the last commit, not them" }
+    git archive --format=zip --prefix="xara-$version-src/" -o $src HEAD
+    if ($LASTEXITCODE -ne 0) { throw "git archive failed" }
+} finally {
+    Pop-Location
+}
+Write-Host "wrote $src"

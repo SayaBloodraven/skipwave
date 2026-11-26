@@ -4,6 +4,9 @@ XaraNext for Windows
 xara is a VARA-compatible HF/FM modem. Programs such as VarAC, Winlink Express
 and Pat talk to it exactly as they talk to VARA, on the same ports (8300 and
 8301, KISS 8100). It is free software under the MIT licence (see LICENSE.txt).
+The libraries built into it, and where their source is, are listed in
+THIRD-PARTY-NOTICES.txt. xara's own source is in xara-VERSION-src.zip, handed
+out beside this one.
 
 This zip holds ready-built programs; nothing else needs installing.
 
