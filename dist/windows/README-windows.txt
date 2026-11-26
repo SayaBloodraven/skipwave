@@ -7,6 +7,10 @@ and Pat talk to it exactly as they talk to VARA, on the same ports (8300 and
 
 This zip holds ready-built programs; nothing else needs installing.
 
+Setup-Guide.pdf walks through it all for VarAC users, step by step: a radio
+with its own USB sound card and CAT, or an SDR (such as a Hermes Lite 2) through
+virtual audio, the timing settings, and troubleshooting.
+
 
 Install
 -------

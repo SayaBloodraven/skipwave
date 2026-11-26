@@ -35,7 +35,7 @@ foreach ($exe in 'xara.exe', 'xara-monitor.exe', 'xara-keygen.exe') {
     Copy-Item (Join-Path $root "target\package\release\$exe") $stage
 }
 $win = Join-Path $root 'dist\windows'
-foreach ($f in 'install.cmd', 'install.ps1', 'uninstall.cmd', 'uninstall.ps1', 'xara.conf.example') {
+foreach ($f in 'install.cmd', 'install.ps1', 'uninstall.cmd', 'uninstall.ps1', 'xara.conf.example', 'Setup-Guide.pdf') {
     Copy-Item (Join-Path $win $f) $stage
 }
 # Plain text for Notepad: Windows line ends.
