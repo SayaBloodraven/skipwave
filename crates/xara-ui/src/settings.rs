@@ -143,15 +143,31 @@ fn add(out: &mut Pairs, k: String, v: String) -> Result<(), String> {
         return Err(format!("bad value for {k}"));
     }
     if (k == "capture" || k == "playback") && !device_ok(&v) {
-        return Err(format!("{k} {v:?}: not a device name (letters, digits and _.,:=@+- only; no file or tee plugin)"));
+        return Err(format!("{k} {v:?}: not a device name ({DEVICE_CHARS})"));
     }
     out.push((k, v));
     Ok(())
 }
 
+#[cfg(not(windows))]
+const DEVICE_CHARS: &str = "letters, digits and _.,:=@+- only; no file or tee plugin";
+
+/// An ALSA or PulseAudio name: nothing that could make ALSA open a file or a pipe.
+#[cfg(not(windows))]
 fn device_ok(v: &str) -> bool {
     v.bytes().all(|b| b.is_ascii_alphanumeric() || b"_.,:=@+-".contains(&b))
         && !v.split([':', ',', '=']).any(|t| t == "file" || t == "tee")
+}
+
+#[cfg(windows)]
+const DEVICE_CHARS: &str = "letters, digits, spaces and _.,:=@+-()[]&' only";
+
+/// A Windows audio device's name as `--list-devices` shows it, such as
+/// "VBMatrix In 1 (VB-Audio Matrix VAIO)": WASAPI only matches it against the devices'
+/// names, so spaces and brackets are fine.
+#[cfg(windows)]
+fn device_ok(v: &str) -> bool {
+    v.trim() == v && v.chars().all(|c| c.is_alphanumeric() || c == ' ' || "_.,:=@+-()[]&'".contains(c))
 }
 
 pub(crate) fn render(kv: &Pairs) -> String {
@@ -201,9 +217,11 @@ mod tests {
             parse_save("call N0CALL\n capture  hw:1,0 \nplayback\n").unwrap(),
             parse(&render(&kv(&[("call", "N0CALL"), ("capture", "hw:1,0"), ("playback", "")]))).unwrap()
         );
-        for bad in ["radio yes", "call A\ncall B", "capture file:x"] {
+        for bad in ["radio yes", "call A\ncall B"] {
             assert!(parse_save(bad).is_err(), "{bad:?}");
         }
+        #[cfg(not(windows))]
+        assert!(parse_save("capture file:x").is_err());
         for dev in [
             "plughw:CARD=Device,DEV=0",
             "hw:1,0",
@@ -214,6 +232,20 @@ mod tests {
         ] {
             assert!(parse(&format!("capture = {dev}\nplayback = {dev}")).is_ok(), "{dev}");
         }
+        #[cfg(windows)]
+        for dev in [
+            "VBMatrix In 1 (VB-Audio Matrix VAIO)",
+            "Stream Mix (Elgato Virtual Audio)",
+            "Line (Voicemod Virtual Audio Device (WDM))",
+            "Speakers (2- USB Audio Device)",
+        ] {
+            assert!(parse(&format!("capture = {dev}\nplayback = {dev}")).is_ok(), "{dev}");
+        }
+        #[cfg(windows)]
+        for dev in [" Speakers", "a|b", "$HOME", "x\"y", "../x", "{type file}"] {
+            assert!(parse(&format!("capture = {dev}")).is_err() || dev.starts_with(' '), "{dev}");
+        }
+        #[cfg(not(windows))]
         for dev in [
             "file:'|touch x'",
             "file:'\\174touch x'",

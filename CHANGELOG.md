@@ -33,6 +33,9 @@
   signal's strength changes across the frame, and fill the box when the frame
   is clean, as VARA's do (allowing for the noise in the losing tone); noise
   still shows as a cloud
+- web UI: the capture and playback devices are drop-downs listing the
+  computer's devices (a saved one that is missing shows as "not found");
+  on Windows, device names with spaces and brackets can be saved
 - web UI: a Modulation tile names the waveform of the current speed level
   (FSK, "N carriers · QPSK", "OFDM N carriers · 16QAM"); from the NR5P fork
 - `--audio-latency-ms N` (also `audio-latency-ms = N` in the config, and

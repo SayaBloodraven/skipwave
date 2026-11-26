@@ -76,8 +76,8 @@ function handle(m) {
       showSettings(m);
       break;
     case "devices":
-      fillDevices("dev-capture", m.capture);
-      fillDevices("dev-playback", m.playback);
+      fillDevices($("set-form").elements.capture, m.capture);
+      fillDevices($("set-form").elements.playback, m.playback);
       break;
     case "settings_result":
       settingsResult(m);
@@ -211,19 +211,26 @@ function showSettings(m) {
   if (!m.available) setMsg("Saving settings needs --state-dir, or running as a systemd service.", false);
   if (settingsDirty) return;
   for (const el of $("set-form").elements) {
+    if (el.tagName === "SELECT") addOption(el, m.saved[el.name] || "");
     el.value = m.saved[el.name] || "";
     if (el.tagName === "INPUT") el.placeholder = m.values[el.name] || "";
     if (el.tagName === "SELECT") el.options[0].textContent = `command line (${m.values[el.name] || "default"})`;
   }
 }
 
-function fillDevices(id, list) {
-  $(id).replaceChildren(...list.map((d) => {
-    const o = document.createElement("option");
-    o.value = d.name;
-    o.label = d.desc;
-    return o;
-  }));
+// A drop-down keeps a saved value it does not list (a device unplugged, or not listed yet).
+function addOption(sel, value, missing) {
+  if (!value || [...sel.options].some((o) => o.value === value)) return;
+  sel.add(new Option(missing ? `${value} (not found)` : value, value));
+}
+
+// Fills a device drop-down: its first entry stays "command line (...)", then each device.
+function fillDevices(sel, list) {
+  const keep = sel.value;
+  const opts = list.map((d) => new Option(d.desc && d.desc !== d.name ? d.desc : d.name, d.name));
+  sel.replaceChildren(sel.options[0], ...opts);
+  addOption(sel, keep, true);
+  sel.value = keep;
 }
 
 function settingsResult(m) {

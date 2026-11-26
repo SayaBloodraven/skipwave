@@ -126,14 +126,12 @@
       <label id="set-fm" hidden>FM mode
         <select name="fm"><option value="">command line</option><option>narrow</option><option>wide</option></select>
       </label>
-      <label>Capture device <input name="capture" list="dev-capture" spellcheck="false"></label>
-      <label>Playback device <input name="playback" list="dev-playback" spellcheck="false"></label>
+      <label>Capture device <select name="capture"><option value="">command line</option></select></label>
+      <label>Playback device <select name="playback"><option value="">command line</option></select></label>
       <label>PTT lead (ms) <input name="ptt-lead-ms" type="number" min="0" max="1000" step="10"></label>
       <label>PTT tail (ms) <input name="ptt-tail-ms" type="number" min="0" max="1000" step="10"></label>
       <label>Audio delay outside xara (ms) <input name="audio-latency-ms" type="number" min="0" max="1000" step="10"></label>
     </form>
-    <datalist id="dev-capture"></datalist>
-    <datalist id="dev-playback"></datalist>
     <div class="buttons">
       <button id="set-save" class="btn" type="button">Save and restart</button>
       <button id="set-reset" class="btn" type="button">Use command line</button>
