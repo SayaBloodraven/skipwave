@@ -40,6 +40,12 @@ fn ptt_spec_parse() {
     assert_eq!(e.contains("cm108:DEV"), !NO_HIDRAW, "{e}");
     assert_eq!(e.contains("trusdx"), cfg!(feature = "trusdx"), "{e}");
     assert_eq!(PttSpec::parse("trusdx").is_ok(), cfg!(feature = "trusdx"));
+    assert_eq!(PttSpec::parse("tone"), Ok(PttSpec::Tone(1000)));
+    assert_eq!(PttSpec::parse("tone:1500"), Ok(PttSpec::Tone(1500)));
+    for bad in ["tone:abc", "tone:100", "tone:30000", "tone:1000:2"] {
+        assert!(PttSpec::parse(bad).is_err_and(|e| e.contains("300 to 20000")), "{bad}");
+    }
+    assert!(PttSpec::Tone(1000).open().is_err(), "the tone is played by the audio backend, not opened here");
     for bad in [
         "",
         "rts",

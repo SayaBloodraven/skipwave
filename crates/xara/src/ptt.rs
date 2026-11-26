@@ -48,11 +48,25 @@ pub enum PttSpec {
     Vox,
     Rts(String),
     Dtr(String),
-    Cm108 { path: String, gpio: u8 },
-    Cm108Usb { vendor: u16, product: u16, gpio: u8 },
+    Cm108 {
+        path: String,
+        gpio: u8,
+    },
+    Cm108Usb {
+        vendor: u16,
+        product: u16,
+        gpio: u8,
+    },
     Rigctld(String),
     Trusdx,
+    /// A tone of this many Hz on the right channel while keyed (Digirig Lite), played by
+    /// the audio backend in stereo.
+    Tone(u32),
 }
+
+/// `--ptt tone` without a frequency: 1 kHz keys a Digirig Lite.
+pub const TONE_DEFAULT_HZ: u32 = 1000;
+const TONE_HZ: std::ops::RangeInclusive<u32> = 300..=20_000;
 
 pub const RIGCTLD_DEFAULT: &str = "127.0.0.1:4532";
 
@@ -85,9 +99,13 @@ impl PttSpec {
             }
             "trusdx" if rest.is_empty() => Ok(Self::Trusdx),
             "rigctld" => Ok(Self::Rigctld(if rest.is_empty() { RIGCTLD_DEFAULT.into() } else { rest.into() })),
+            "tone" if rest.is_empty() => Ok(Self::Tone(TONE_DEFAULT_HZ)),
+            "tone" => rest.parse().ok().filter(|hz| TONE_HZ.contains(hz)).map(Self::Tone).ok_or_else(|| {
+                format!("--ptt tone:{rest}: expected a frequency in Hz, {} to {}", TONE_HZ.start(), TONE_HZ.end())
+            }),
             _ => {
                 let cm108 = if NO_HIDRAW { "cm108:VID:PID[:GPIO]" } else { "cm108:DEV|VID:PID[:GPIO]" };
-                let mut all = vec!["vox", "rts:DEV", "dtr:DEV", cm108, "rigctld[:HOST:PORT]"];
+                let mut all = vec!["vox", "rts:DEV", "dtr:DEV", cm108, "rigctld[:HOST:PORT]", "tone[:HZ]"];
                 if cfg!(feature = "trusdx") {
                     all.push("trusdx");
                 }
@@ -130,6 +148,7 @@ impl PttSpec {
             Self::Cm108Usb { vendor, product, gpio } => cm108_usb(*vendor, *product, *gpio)?,
             Self::Rigctld(a) => Box::new(Rigctld::open(a)?),
             Self::Trusdx => return Err(io::Error::other("--ptt trusdx comes with --audio trusdx")),
+            Self::Tone(_) => return Err(io::Error::other("--ptt tone is played by the audio backend")),
         })
     }
 }

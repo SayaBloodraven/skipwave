@@ -135,6 +135,7 @@ we support the following PTT methods:
  - rts and dtr on a serial port
  - cm108/cm119 HID GPIO
  - hamlib rigctld CAT
+ - a tone on the right audio channel (Digirig Lite; Windows only for now)
  - vox (not recommended)
 
 you can adjust the following PTT settings as well:
@@ -151,6 +152,8 @@ summary of settings:
     --ptt cm108:DEV[:GPIO]      cm108/cm119 HID GPIO (default GPIO: 3)
     --ptt cm108:VID:PID[:GPIO]  cm108/cm119 by hex USB id (stable across boots)
     --ptt rigctld[:HOST:PORT]   hamlib rigctld CAT on HOST:PORT
+    --ptt tone[:HZ]             a tone on the right channel while keyed, the modem on the
+                                left (Digirig Lite; default 1000 Hz; Windows/WASAPI)
 
     --ptt-lead-ms N             PTT held for N ms before xmit (default: 0)
     --audio-latency-ms N        allow for N ms of audio delay outside xara, both ways

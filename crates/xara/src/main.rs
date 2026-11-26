@@ -654,6 +654,9 @@ fn pump(
         Some(spec) => {
             let dev = match spec {
                 PttSpec::Trusdx => io.ptt().ok_or_else(|| std::io::Error::other("--ptt trusdx needs --audio trusdx")),
+                PttSpec::Tone(_) => {
+                    io.ptt().ok_or_else(|| std::io::Error::other("--ptt tone: no tone from this audio"))
+                }
                 s => s.open(),
             };
             let dev = match dev {
@@ -727,7 +730,12 @@ fn open_audio(
     error: &mut Option<String>,
 ) -> Result<(Args, Box<dyn Audio>), std::io::Error> {
     let devices = |k: &str| k == "capture" || k == "playback";
-    let open = |a: &Args| audio::open(a.audio, &a.capture, &a.playback, a.radio, tx_buffer(a), a.trusdx_speaker);
+    let tone = |a: &Args| match a.ptt {
+        Some(PttSpec::Tone(hz)) => Some(hz),
+        _ => None,
+    };
+    let open =
+        |a: &Args| audio::open(a.audio, &a.capture, &a.playback, a.radio, tx_buffer(a), a.trusdx_speaker, tone(a));
     match open(&a) {
         Ok(io) => Ok((a, io)),
         Err(e) if applied.is_some_and(|s| s.iter().any(|(k, _)| devices(k))) => {

@@ -263,7 +263,11 @@ pub fn open(
     radio: bool,
     tx: TxBuffer,
     speaker: bool,
+    tone: Option<u32>,
 ) -> io::Result<Box<dyn Audio>> {
+    if tone.is_some() && !matches!(b, Backend::Wasapi) {
+        return Err(io::Error::other(format!("--ptt tone: {b:?} audio cannot play it yet; Windows (WASAPI) can")));
+    }
     match b {
         #[cfg(pulse)]
         Backend::Pulse => Ok(Box::new(pulse::PulseIo::open(capture, playback, radio, tx)?)),
@@ -272,7 +276,7 @@ pub fn open(
         #[cfg(coreaudio)]
         Backend::CoreAudio => Ok(Box::new(coreaudio::CoreAudioIo::open(capture, playback, radio, tx)?)),
         #[cfg(wasapi)]
-        Backend::Wasapi => Ok(Box::new(wasapi::WasapiIo::open(capture, playback, radio, tx)?)),
+        Backend::Wasapi => Ok(Box::new(wasapi::WasapiIo::open(capture, playback, radio, tx, tone)?)),
         #[cfg(feature = "trusdx")]
         Backend::Trusdx => Ok(Box::new(trusdx::TrusdxIo::open(capture, playback, radio, speaker)?)),
         _ => Err(unbuilt(b)),

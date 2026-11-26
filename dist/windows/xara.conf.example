@@ -50,6 +50,10 @@ hf = 2300
 # hamlib rigctld (rigctld.exe), shared with any other program using it
 #ptt = rigctld:127.0.0.1:4532
 
+# Digirig Lite, keyed by a tone: xara plays in stereo, the modem on the left and a
+# 1000 Hz tone on the right while transmitting (tone:HZ for another frequency)
+#ptt = tone
+
 ###
 # the 2027 waveform: tables from your own VARA install (the folder holding
 # Binary1.dat and the rest). HF and FM need their own folders.

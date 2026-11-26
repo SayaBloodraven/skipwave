@@ -62,6 +62,8 @@ Set up
        ptt = dtr:COM3         DTR on a serial port
        ptt = cm108:1209:7388  CM108/CM119 GPIO by USB id (AIOC and similar)
        ptt = rigctld          hamlib rigctld on 127.0.0.1:4532
+       ptt = tone             Digirig Lite: a 1000 Hz tone on the right channel
+                              keys the radio; the modem plays on the left
 
    A COM port can only be open in one program: do not give xara the port your
    CAT program uses.

@@ -48,6 +48,8 @@ const POLL_MS: u32 = 100;
 struct State {
     rx: VecDeque<i16>,
     tx: VecDeque<i16>,
+    /// The right channel beside `tx`, sample for sample, when playback is stereo for tone PTT.
+    tone: VecDeque<i16>,
     /// Frames sitting in the device's playback buffer after the last refill.
     padding: usize,
     heard: bool,
@@ -105,19 +107,25 @@ impl Shared {
         self.moved.notify_all();
     }
 
-    /// Fills `out` from the queue, zeros once it runs dry; `padding` is what the device
-    /// still holds besides.
-    fn refill(&self, out: &mut [i16], padding: usize) {
-        let mut st = lock(&self.state);
-        let n = st.tx.len().min(out.len());
-        for (o, v) in out.iter_mut().zip(st.tx.drain(..n)) {
-            *o = v;
+    /// Fills `out`, `channels` samples a frame, from the queue: the modem on the first
+    /// channel, the tone PTT on the second; zeros once it runs dry. `padding` is the frames
+    /// the device still holds besides.
+    fn refill(&self, out: &mut [i16], padding: usize, channels: usize) {
+        let mut guard = lock(&self.state);
+        let st = &mut *guard;
+        let frames = out.len() / channels;
+        let n = st.tx.len().min(frames);
+        for (f, v) in out.chunks_exact_mut(channels).zip(st.tx.drain(..n)) {
+            f[0] = v;
+            if let Some(r) = f.get_mut(1) {
+                *r = st.tone.pop_front().unwrap_or(0);
+            }
         }
-        out[n..].fill(0);
-        st.underruns += u64::from(n < out.len() && st.writing);
-        st.padding = padding + out.len();
+        out[n * channels..].fill(0);
+        st.underruns += u64::from(n < frames && st.writing);
+        st.padding = padding + frames;
         st.played = true;
-        drop(st);
+        drop(guard);
         self.moved.notify_all();
     }
 }
@@ -244,6 +252,7 @@ struct Client {
     period: u32,
     /// The stream latency WASAPI reports, in samples.
     latency: u32,
+    channels: u16,
 }
 
 /// Samples in a WASAPI duration (100 ns units).
@@ -260,7 +269,7 @@ impl Drop for Event {
     }
 }
 
-fn open_client(id: Option<&str>, flow: EDataFlow) -> io::Result<Client> {
+fn open_client(id: Option<&str>, flow: EDataFlow, channels: u16) -> io::Result<Client> {
     let e = enumerator()?;
     // SAFETY: COM calls on live objects; fmt and the event outlive Initialize/SetEventHandle.
     unsafe {
@@ -271,10 +280,10 @@ fn open_client(id: Option<&str>, flow: EDataFlow) -> io::Result<Client> {
         let client: IAudioClient = dev.Activate(CLSCTX_ALL, None).map_err(win("audio client"))?;
         let fmt = WAVEFORMATEX {
             wFormatTag: WAVE_FORMAT_PCM as u16,
-            nChannels: 1,
+            nChannels: channels,
             nSamplesPerSec: RATE,
-            nAvgBytesPerSec: RATE * 2,
-            nBlockAlign: 2,
+            nAvgBytesPerSec: RATE * 2 * u32::from(channels),
+            nBlockAlign: 2 * channels,
             wBitsPerSample: 16,
             cbSize: 0,
         };
@@ -288,7 +297,7 @@ fn open_client(id: Option<&str>, flow: EDataFlow) -> io::Result<Client> {
         let mut period = 0i64;
         client.GetDevicePeriod(Some(&mut period), None).map_err(win("audio period"))?;
         let latency = samples(client.GetStreamLatency().map_err(win("audio latency"))?);
-        Ok(Client { client, ev, size, period: samples(period).clamp(1, size), latency })
+        Ok(Client { client, ev, size, period: samples(period).clamp(1, size), latency, channels })
     }
 }
 
@@ -351,8 +360,9 @@ fn run_render(sh: &Shared, c: &Client) -> windows::core::Result<()> {
             if free == 0 {
                 continue;
             }
-            let out = std::slice::from_raw_parts_mut(ren.GetBuffer(free)?.cast::<i16>(), free as usize);
-            sh.refill(out, padding as usize);
+            let ch = usize::from(c.channels);
+            let out = std::slice::from_raw_parts_mut(ren.GetBuffer(free)?.cast::<i16>(), free as usize * ch);
+            sh.refill(out, padding as usize, ch);
             ren.ReleaseBuffer(free, 0)?;
         }
         let _ = c.client.Stop();
@@ -368,7 +378,7 @@ struct Stream {
 }
 
 impl Stream {
-    fn start(sh: &Arc<Shared>, dev: Option<&DeviceInfo>, input: bool) -> io::Result<Self> {
+    fn start(sh: &Arc<Shared>, dev: Option<&DeviceInfo>, input: bool, channels: u16) -> io::Result<Self> {
         let what =
             format!("{} {:?}", if input { "capture" } else { "playback" }, dev.map_or("default", |d| d.name.as_str()));
         let (id, extra) =
@@ -379,7 +389,7 @@ impl Stream {
         let w = what.clone();
         let thread = thread::Builder::new().name(name.into()).spawn(move || {
             pro_audio();
-            let c = match open_client(id.as_deref(), if input { eCapture } else { eRender }) {
+            let c = match open_client(id.as_deref(), if input { eCapture } else { eRender }, channels) {
                 Ok(c) => c,
                 Err(e) => {
                     let _ = ready_tx.send(Err(e));
@@ -414,6 +424,55 @@ pub struct WasapiIo {
     gaps: Report,
     clipped: Report,
     play: Option<Play>,
+    tone: Option<Tone>,
+}
+
+/// PTT by a tone on the right channel (`--ptt tone`, for the Digirig Lite): playback is
+/// stereo, the modem on the left and, while keyed, the tone on the right. The tone is queued
+/// with the audio sample for sample, so it covers the transmission from the PTT lead to the
+/// last of the audio however long the queue and the device take to play it.
+struct Tone {
+    keyed: Arc<AtomicBool>,
+    hz: u32,
+    phase: f64,
+}
+
+/// Tone level: 0.8 of full scale keys a Digirig Lite.
+const TONE_LEVEL: f64 = 0.8 * i16::MAX as f64;
+
+impl Tone {
+    fn new(hz: u32) -> Self {
+        Self { keyed: Arc::new(AtomicBool::new(false)), hz, phase: 0.0 }
+    }
+
+    /// The right channel for `n` samples queued now: the tone while keyed, else silence.
+    fn next(&mut self, n: usize) -> Vec<i16> {
+        let keyed = self.keyed.load(Ordering::SeqCst);
+        let step = std::f64::consts::TAU * f64::from(self.hz) / f64::from(RATE);
+        (0..n)
+            .map(|_| {
+                let v = if keyed { (TONE_LEVEL * self.phase.sin()).round() as i16 } else { 0 };
+                self.phase = (self.phase + step) % std::f64::consts::TAU;
+                v
+            })
+            .collect()
+    }
+}
+
+struct TonePtt {
+    keyed: Arc<AtomicBool>,
+    hz: u32,
+}
+
+impl crate::ptt::Ptt for TonePtt {
+    fn set(&mut self, on: bool) -> io::Result<()> {
+        self.keyed.store(on, Ordering::SeqCst);
+        Ok(())
+    }
+
+    fn describe(&self) -> String {
+        format!("tone {} Hz on the right channel", self.hz)
+    }
 }
 
 struct Play {
@@ -424,21 +483,22 @@ struct Play {
 }
 
 impl WasapiIo {
-    pub fn open(capture: &str, playback: &str, radio: bool, tx: TxBuffer) -> io::Result<Self> {
-        Self::connect(capture, Some((playback, radio, tx)))
+    /// `tone`: PTT by a tone of that many Hz on the right channel, playing in stereo.
+    pub fn open(capture: &str, playback: &str, radio: bool, tx: TxBuffer, tone: Option<u32>) -> io::Result<Self> {
+        Self::connect(capture, Some((playback, radio, tx)), tone)
     }
 
     pub fn open_capture(capture: &str) -> io::Result<Self> {
-        Self::connect(capture, None)
+        Self::connect(capture, None, None)
     }
 
-    fn connect(capture: &str, playback: Option<(&str, bool, TxBuffer)>) -> io::Result<Self> {
+    fn connect(capture: &str, playback: Option<(&str, bool, TxBuffer)>, tone: Option<u32>) -> io::Result<Self> {
         let rec_dev = if is_default(capture) { None } else { Some(find(&devices(eCapture)?, capture, true)?) };
         let play_dev = playback
             .map(|(name, radio, buf)| check_playback(&devices(eRender)?, name, radio).map(|d| (d, buf)))
             .transpose()?;
         let shared = Arc::new(Shared::new());
-        let rec = Stream::start(&shared, rec_dev.as_ref(), true)?;
+        let rec = Stream::start(&shared, rec_dev.as_ref(), true, 1)?;
         let mut io = Self {
             shared: shared.clone(),
             rec,
@@ -447,9 +507,10 @@ impl WasapiIo {
             gaps: Report::default(),
             clipped: Report::default(),
             play: None,
+            tone: tone.map(Tone::new),
         };
         if let Some((d, buf)) = play_dev {
-            let stream = Stream::start(&shared, Some(&d), false)?;
+            let stream = Stream::start(&shared, Some(&d), false, if io.tone.is_some() { 2 } else { 1 })?;
             io.play = Some(Play { stream, name: d.name, buf, underruns: Report::default() });
         }
         let until = Instant::now() + SETUP;
@@ -531,6 +592,9 @@ impl Audio for WasapiIo {
         }
         failed(&st)?;
         st.tx.extend(x);
+        if let Some(t) = &mut self.tone {
+            st.tone.extend(t.next(x.len()));
+        }
         st.writing = true;
         Ok(())
     }
@@ -554,6 +618,11 @@ impl Audio for WasapiIo {
     fn path(&mut self) -> io::Result<Path> {
         let out = self.play.as_ref().map_or(0, |p| p.stream.latency);
         Ok(Path { capture: Some(self.rec.latency + BLOCK), out, queue: true, ..Path::default() })
+    }
+
+    fn ptt(&self) -> Option<Box<dyn crate::ptt::Ptt>> {
+        let t = self.tone.as_ref()?;
+        Some(Box::new(TonePtt { keyed: t.keyed.clone(), hz: t.hz }))
     }
 }
 
@@ -586,11 +655,62 @@ mod tests {
         );
     }
 
+    /// Stereo playback for tone PTT: the modem on the left, the tone on the right, frame by
+    /// frame; both silent once the queue runs dry.
+    #[test]
+    fn stereo_playback_interleaves_the_tone() {
+        let sh = Shared::new();
+        {
+            let mut st = lock(&sh.state);
+            st.tx.extend([1, 2, 3]);
+            st.tone.extend([10, 20, 30]);
+        }
+        let mut out = [9; 10];
+        sh.refill(&mut out, 0, 2);
+        assert_eq!(out, [1, 10, 2, 20, 3, 30, 0, 0, 0, 0]);
+        let st = lock(&sh.state);
+        assert_eq!((st.tx.len(), st.tone.len(), st.padding), (0, 0, 5));
+    }
+
+    /// The tone is queued with the audio, sample for sample: it starts with the first sample
+    /// written after PTT is keyed (the PTT lead's silence) and lasts to the last sample
+    /// written before it is released, so a transmission is keyed for all of its audio
+    /// however much the queue and the device hold.
+    #[test]
+    fn the_tone_covers_the_whole_transmission() {
+        use crate::ptt::Ptt;
+        let mut tone = Tone::new(1000);
+        let mut key = TonePtt { keyed: tone.keyed.clone(), hz: 1000 };
+        assert_eq!(key.describe(), "tone 1000 Hz on the right channel");
+        let (mut left, mut right) = (Vec::new(), Vec::new());
+        let mut write = |x: &[i16], tone: &mut Tone| {
+            left.extend_from_slice(x);
+            right.extend(tone.next(x.len()));
+        };
+        write(&[0; BLOCK], &mut tone);
+        key.set(true).unwrap();
+        write(&[0; 3 * BLOCK], &mut tone);
+        write(&[1000; 50 * BLOCK], &mut tone);
+        key.set(false).unwrap();
+        write(&[0; 2 * BLOCK], &mut tone);
+        let keyed = |r: std::ops::Range<usize>| right[r].chunks(BLOCK).all(|b| b.iter().any(|&v| v != 0));
+        assert!(right[..BLOCK].iter().all(|&v| v == 0), "silent before PTT");
+        assert!(keyed(BLOCK..54 * BLOCK), "the tone through the lead and all of the audio");
+        assert!(right[54 * BLOCK..].iter().all(|&v| v == 0), "silent after PTT");
+        // About 0.8 of full scale, at 1 kHz: 2 zero crossings a millisecond.
+        let peak = right.iter().map(|v| v.unsigned_abs()).max().unwrap();
+        assert!((26_000..=26_300).contains(&peak), "{peak}");
+        let ms = &right[10 * BLOCK..20 * BLOCK];
+        let crossings = ms.windows(2).filter(|w| (w[0] < 0) != (w[1] < 0)).count();
+        assert!((195..=205).contains(&crossings), "{crossings} crossings in 100 ms");
+        assert_eq!(left.len(), right.len());
+    }
+
     #[test]
     fn playback_pads_after_the_first_write_count_as_underruns() {
         let sh = Shared::new();
         let mut out = [1; BLOCK];
-        sh.refill(&mut out, 0);
+        sh.refill(&mut out, 0, 1);
         assert!(out.iter().all(|&v| v == 0));
         assert_eq!(lock(&sh.state).underruns, 0);
         {
@@ -598,13 +718,13 @@ mod tests {
             st.writing = true;
             st.tx.extend([7; BLOCK + 100]);
         }
-        sh.refill(&mut out, 960);
+        sh.refill(&mut out, 960, 1);
         let at = |sh: &Shared| {
             let st = lock(&sh.state);
             (st.tx.len(), st.padding, st.underruns)
         };
         assert_eq!((at(&sh), out[0]), ((100, 1440, 0), 7));
-        sh.refill(&mut out, 0);
+        sh.refill(&mut out, 0, 1);
         assert_eq!((out[99], out[100], at(&sh).2), (7, 0, 1));
     }
 

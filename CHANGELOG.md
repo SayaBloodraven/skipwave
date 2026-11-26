@@ -2,6 +2,12 @@
 
 ## unreleased
 
+- `--ptt tone[:HZ]` (`ptt = tone` in the config): PTT by a tone on the right
+  audio channel while keyed, the modem on the left, for the Digirig Lite
+  (default 1000 Hz). Windows (WASAPI) plays it in stereo, the tone queued
+  with the audio sample for sample so it covers each transmission from the
+  PTT lead to its last sample. after the NR5P fork's Core Audio and AAudio
+  version
 - `--monitor`: the passive VARA HF decoder built into the modem, on its own
   audio, at 500 and 2300 Hz (and 2750), like VARA's monitor. heard links, CQs
   and beacons go to the console and log, the web UI's new Heard panel and
