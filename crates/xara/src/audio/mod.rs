@@ -128,6 +128,73 @@ impl Behind {
     }
 }
 
+/// Capture history searched for a repeat: one second.
+const FROZEN_HIST: usize = RATE as usize;
+/// Blocks between searches: 100 ms.
+const FROZEN_EVERY: usize = 10;
+/// Searches in a row that find the audio repeating before it is reported: two seconds.
+const FROZEN_RUNS: u32 = 20;
+/// A block quieter than this, peak to peak, is silence: neither frozen nor live.
+const FROZEN_QUIET: i32 = 64;
+
+/// Notices capture audio that repeats itself exactly. A virtual cable whose source has
+/// stopped (an SDR program's virtual audio no longer running) can hand over the last of its
+/// buffer again and again; received audio, noise and all, never repeats sample for sample.
+/// Silence is let be: an SDR program sends it while transmitting.
+pub struct Frozen {
+    hist: VecDeque<i16>,
+    since: usize,
+    run: u32,
+    frozen: bool,
+}
+
+impl Default for Frozen {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Frozen {
+    pub fn new() -> Self {
+        Self { hist: VecDeque::with_capacity(FROZEN_HIST + BLOCK), since: 0, run: 0, frozen: false }
+    }
+
+    /// Looks at the block just read; returns Some(true) when the capture has just been found
+    /// repeating itself, Some(false) when it has just come back to life.
+    pub fn tick(&mut self, x: &[i16]) -> Option<bool> {
+        self.since += 1;
+        let mut changed = None;
+        if self.since >= FROZEN_EVERY {
+            self.since = 0;
+            if let Some(repeating) = self.repeats(x) {
+                self.run = if repeating { self.run + 1 } else { 0 };
+                let frozen = self.run >= FROZEN_RUNS;
+                if frozen != self.frozen {
+                    self.frozen = frozen;
+                    changed = Some(frozen);
+                }
+            }
+        }
+        self.hist.extend(x);
+        let over = self.hist.len().saturating_sub(FROZEN_HIST);
+        self.hist.drain(..over);
+        changed
+    }
+
+    /// Whether `x` appears, sample for sample, earlier in the history; None for silence.
+    fn repeats(&mut self, x: &[i16]) -> Option<bool> {
+        let (lo, hi) = x.iter().fold((i32::MAX, i32::MIN), |(l, h), &v| (l.min(v.into()), h.max(v.into())));
+        if x.is_empty() || hi - lo < FROZEN_QUIET {
+            return None;
+        }
+        let h = self.hist.make_contiguous();
+        if h.len() < x.len() {
+            return Some(false);
+        }
+        Some((0..=h.len() - x.len()).any(|p| h[p] == x[0] && h[p..p + x.len()] == *x))
+    }
+}
+
 pub fn sample(v: i16) -> f64 {
     f64::from(v) / 32768.0
 }
@@ -335,6 +402,52 @@ pub fn open_capture(b: Backend, capture: &str) -> io::Result<Box<dyn Audio>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn noise(seed: &mut u64, n: usize) -> Vec<i16> {
+        (0..n)
+            .map(|_| {
+                *seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+                ((*seed >> 33) as i32 % 2000 - 1000) as i16
+            })
+            .collect()
+    }
+
+    /// Live audio is never taken for frozen, however long; a buffer played over and over
+    /// (here 768 samples, which does not divide the block) is, within a few seconds, and
+    /// the capture is live again once real audio returns. Silence counts as neither.
+    #[test]
+    fn frozen_capture_is_noticed_and_live_audio_is_not() {
+        let mut seed = 1;
+        let mut f = Frozen::new();
+        for _ in 0..1000 {
+            assert_eq!(f.tick(&noise(&mut seed, BLOCK)), None, "live noise is never frozen");
+        }
+        let stuck = noise(&mut seed, 768);
+        let mut ring = stuck.iter().copied().cycle();
+        let mut when = None;
+        for i in 0..1000 {
+            let x: Vec<i16> = (&mut ring).take(BLOCK).collect();
+            if let Some(v) = f.tick(&x) {
+                assert!(v);
+                when = Some(i);
+                break;
+            }
+        }
+        let when = when.expect("a repeating buffer is noticed");
+        assert!((180..=300).contains(&when), "noticed after {when} blocks (about 2 s)");
+        for _ in 0..1000 {
+            assert_eq!(f.tick(&[0; BLOCK]), None, "silence changes nothing");
+        }
+        let mut back = None;
+        for i in 0..100 {
+            if let Some(v) = f.tick(&noise(&mut seed, BLOCK)) {
+                assert!(!v);
+                back = Some(i);
+                break;
+            }
+        }
+        assert!(back.is_some_and(|i| i <= FROZEN_EVERY), "live again at the next search: {back:?}");
+    }
 
     #[test]
     fn samples_convert_at_the_device_boundary() {

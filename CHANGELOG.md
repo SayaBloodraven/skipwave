@@ -2,6 +2,10 @@
 
 ## unreleased
 
+- xara says when its capture keeps repeating the same audio, which is what a
+  virtual cable hands over once its source has stopped (an SDR program's
+  virtual audio no longer running), and says so again when it is live; until
+  now that showed only as a frozen waterfall or a burst of clipping warnings
 - `--ptt tone[:HZ]` (`ptt = tone` in the config): PTT by a tone on the right
   audio channel while keyed, the modem on the left, for the Digirig Lite
   (default 1000 Hz). Windows (WASAPI) plays it in stereo, the tone queued

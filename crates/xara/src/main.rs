@@ -676,6 +676,7 @@ fn pump(
         None => None,
     };
     let mut behind = Behind::new();
+    let mut frozen = audio::Frozen::new();
     let (mut x, mut out) = (vec![0.0; audio::BLOCK], vec![0.0; audio::BLOCK]);
     let (mut rx, mut sent) = (vec![0i16; audio::BLOCK], vec![0i16; audio::BLOCK]);
     let mut budget = None;
@@ -687,6 +688,15 @@ fn pump(
             let waited = reading.elapsed();
             let backlog = io.backlog()?;
             behind.tick(backlog);
+            match frozen.tick(&rx) {
+                Some(true) => say!(
+                    "audio: capture {:?} keeps repeating the same audio: its source has stopped \
+                     (an SDR program's virtual audio no longer running?)",
+                    a.capture
+                ),
+                Some(false) => say!("audio: capture {:?} is live again", a.capture),
+                None => {}
+            }
             x.iter_mut().zip(&rx).for_each(|(v, &s)| *v = audio::sample(s));
             let forced_off = ptt.as_ref().is_some_and(PttCtl::forced_off);
             let Tick { keyed, tuning, restart } = process(&x, &mut out, TxState { forced_off, budget: budget.take() });
