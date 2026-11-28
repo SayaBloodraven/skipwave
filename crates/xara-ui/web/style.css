@@ -28,6 +28,9 @@
 .heard .mono { font-family: ui-monospace, monospace; }
 .monitor .heard { max-height: 150px; overflow-y: auto; margin-top: 8px; }
 .monitor .loglist { height: 300px; }
+.card.received { grid-column: 1 / -1; }
+.received .loglist { height: 240px; }
+.received .loglist .header { color: var(--good); }
 .monitor .loglist .cq, .monitor .loglist .header, .monitor .loglist .kiss { color: var(--good); }
 .monitor .loglist .link_end { color: var(--warn); }
 .monitor .loglist .ctrl, .monitor .loglist .data, .monitor .loglist .blind { color: var(--dim); }

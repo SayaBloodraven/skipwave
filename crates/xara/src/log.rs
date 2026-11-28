@@ -10,6 +10,13 @@ static NAME: OnceLock<&'static str> = OnceLock::new();
 static QUIET: AtomicBool = AtomicBool::new(false);
 static LOGGING: AtomicBool = AtomicBool::new(false);
 static FILE: Mutex<Option<File>> = Mutex::new(None);
+type Sink = Box<dyn Fn(&str) + Send + Sync>;
+static SINK: Mutex<Option<Sink>> = Mutex::new(None);
+
+/// Also hands every line the console gets to `f`, for an app embedding the modem.
+pub fn set_sink(f: impl Fn(&str) + Send + Sync + 'static) {
+    *SINK.lock().unwrap_or_else(|e| e.into_inner()) = Some(Box::new(f));
+}
 
 pub fn init(name: &'static str, quiet: bool) {
     let _ = NAME.set(name);
@@ -31,6 +38,9 @@ pub fn to_file() -> bool {
 pub fn line(console: bool, args: fmt::Arguments) {
     if console {
         let _ = writeln!(io::stderr().lock(), "{args}");
+        if let Some(f) = SINK.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+            f(&args.to_string());
+        }
     }
     if !to_file() {
         return;
@@ -56,7 +66,14 @@ pub fn note(args: fmt::Arguments) {
 }
 
 pub fn console(args: fmt::Arguments) {
-    let _ = writeln!(io::stderr().lock(), "{}: {args}", name());
+    line_console(format_args!("{}: {args}", name()));
+}
+
+fn line_console(args: fmt::Arguments) {
+    let _ = writeln!(io::stderr().lock(), "{args}");
+    if let Some(f) = SINK.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+        f(&args.to_string());
+    }
 }
 
 fn say(args: fmt::Arguments) {

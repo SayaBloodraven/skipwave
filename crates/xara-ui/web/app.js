@@ -23,6 +23,15 @@ let monDetail = Number(pref.get("xara.monitor_detail", "0"));
 const mlog = new LogView($("mlog"), 2000, 600);
 mlog.filter = (e) => e.level <= monDetail;
 $("mon-detail").value = String(monDetail);
+const rxtext = new LogView($("rxtext"), 2000, 600);
+// Received text: link markers, other stations' links (dashes), CQs and data.
+function rxClass(text) {
+  if (text.startsWith("— connected")) return "connected";
+  if (text.startsWith("— disconnected") || / ended \(/.test(text)) return "disconnected";
+  if (text.startsWith("— ")) return "header";
+  if (text.startsWith("[")) return "trace";
+  return "";
+}
 $("mon-detail").addEventListener("change", (e) => {
   monDetail = Number(e.target.value);
   pref.set("xara.monitor_detail", String(monDetail));
@@ -57,6 +66,9 @@ function handle(m) {
       snPoints = [];
       log.reset();
       mlog.reset();
+      rxtext.reset();
+      $("rxtext-none").hidden = false;
+      $("rxtext").hidden = true;
       wf.reset(m.span);
       break;
     case "waterfall":
@@ -100,6 +112,11 @@ function handle(m) {
       cst = { ok: m.ok, shape: m.shape, from: m.from, sn: m.sn, p: m.p, ts: m.ts };
       drawCst();
       break;
+    case "received":
+      $("rxtext-none").hidden = true;
+      $("rxtext").hidden = false;
+      rxtext.add({ ts: m.ts, cls: rxClass(m.text), text: m.text.replace(/\n$/, ""), level: 0 });
+      break;
     case "monitor":
       mlog.add({ ts: m.ts, cls: m.rec.t, text: `${m.bw}  ${m.text}`, level: MONITOR_EVENTS.has(m.rec.t) ? 0 : 1 });
       break;
@@ -111,6 +128,7 @@ function status(s) {
   latestTs = s.ts;
   log.setOffset(Date.now() / 1000 - s.ts);
   mlog.setOffset(Date.now() / 1000 - s.ts);
+  rxtext.setOffset(Date.now() / 1000 - s.ts);
 
   $("calls").textContent = s.calls.join(" ");
   $("mode").textContent = `${mode.toUpperCase()} ${/^\d+$/.test(s.bw) ? s.bw + " Hz" : s.bw}`;

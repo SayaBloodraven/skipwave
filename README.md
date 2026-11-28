@@ -25,6 +25,11 @@ to transmit, add `--radio` and `--ptt` flags.
  - all the usual TCP ports (works with your favorite software)
  - digipeating (enable by call with `--digi N1CALL`)
  - `xara-monitor`: passive VARA HF monitor (with web UI)
+ - received data as text in the web UI's Received box: your links' text, and
+   with `--monitor`, other stations' links and CQs
+ - `xara-app`: the modem with a window, for Linux and Windows (see
+   [app/README.md](app/README.md)); `crates/xara-ffi` embeds the modem in an
+   app
 
 ## building
 
@@ -261,6 +266,10 @@ the host programs.
 VARA sends an answering station's call only as a hash, shown as `#XXXXXX`.
 the monitor names it as soon as that call has been heard in the clear (a CQ,
 a caller's header, a beacon). VarAC beacons are read as call and grid square.
+
+the text other stations' links carry shows in the web UI's Received box, with
+`— heard A → B (500 Hz) —` when a link starts and a line when it ends, as long
+as this station has no link of its own.
 
 it runs on its own threads and drops audio rather than
 delay the modem if the PC cannot keep up; it needs noticeably more CPU than

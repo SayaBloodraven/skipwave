@@ -2,6 +2,19 @@
 
 ## unreleased
 
+- received data as text: the web UI's new Received box shows what links send
+  this station (chat as text, binary and Winlink's compressed blocks as a
+  one-line summary, connected and disconnected markers), and with `--monitor`
+  other stations' links, their text and CQs. The host programs still get the
+  bytes unchanged. After the NR5P fork's `rxtext`
+- `xara-app` (app/): the modem with a window for Linux and Windows: settings,
+  live link status, Tune with live TX drive, received text and log, the web
+  UI a click away. After the NR5P fork's Linux app; on Windows it also offers
+  the tone PTT and lists COM ports
+- `crates/xara-ffi`: the modem embedded in an app, from Rust or C
+  (include/xara.h): start, stop, Tune, TX drive, log lines and received text.
+  The modem itself moved from the `xara` command into the library
+  (`xara::daemon`) so an app can run it; the command behaves as before
 - xara says when its capture keeps repeating the same audio, which is what a
   virtual cable hands over once its source has stopped (an SDR program's
   virtual audio no longer running), and says so again when it is live; until

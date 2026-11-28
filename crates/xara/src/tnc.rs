@@ -47,6 +47,7 @@ pub struct Tnc<M: Modem> {
     tune: Option<(Tuner, Time)>,
     restart: bool,
     restart_at: Option<Time>,
+    rx: crate::rxtext::RxText,
 }
 
 impl<M: Modem> Tnc<M> {
@@ -67,6 +68,7 @@ impl<M: Modem> Tnc<M> {
             tune: None,
             restart: false,
             restart_at: None,
+            rx: crate::rxtext::RxText::default(),
         }
     }
 
@@ -293,6 +295,9 @@ impl<M: Modem> Tnc<M> {
             self.echo(&format!("monitor {}: {text}", h.bw.hz()));
             let rec = h.line.rec.json(h.line.t, None, &h.line.text);
             self.emit(|| Event::Monitor { bw: h.bw.hz(), text: text.to_string(), rec });
+            if let Some(s) = self.rx.heard(h.bw, &h.line) {
+                self.received(s);
+            }
         }
         if let (Some(json), Some(t)) = (d.heard, &self.telemetry) {
             t.update(|s| s.heard = Some(json));
@@ -317,6 +322,17 @@ impl<M: Modem> Tnc<M> {
     fn trace(&self, s: &str) {
         self.echo(&format!("  {s}"));
         self.emit(|| Event::Trace(s.to_string()));
+    }
+
+    /// Received data as text, for the web page and an app embedding the modem.
+    fn received(&self, s: String) {
+        if s.is_empty() {
+            return;
+        }
+        if let Some(f) = crate::rxtext::sink() {
+            f(&s);
+        }
+        self.emit(|| Event::Received(s));
     }
 
     fn emit(&self, e: impl FnOnce() -> Event) {
@@ -523,6 +539,8 @@ impl<M: Modem> Tnc<M> {
                 Report::UnencryptedLink => self.say(Response::UnencryptedLink),
                 Report::Line(l) => self.say(Response::Line(l)),
                 Report::Kiss(cmd, data) => {
+                    let s = self.rx.kiss(&data);
+                    self.received(s);
                     if let Some(k) = &self.kiss {
                         k.send(cmd.byte(), &data);
                     }
@@ -536,8 +554,14 @@ impl<M: Modem> Tnc<M> {
                     }
                     self.say(Response::Bitrate { level, bps, tx });
                 }
-                Report::Host(HostEvent::Data(d)) => self.host.data(&d),
+                Report::Host(HostEvent::Data(d)) => {
+                    let s = self.rx.data(&d);
+                    self.received(s);
+                    self.host.data(&d);
+                }
                 Report::Host(HostEvent::Disconnected) => {
+                    let s = self.rx.disconnected();
+                    self.received(s);
                     let deferred = self.deferred_mycall.take();
                     if let Some(Err(Invalid)) = deferred {
                         self.say(Response::Wrong);
@@ -550,6 +574,10 @@ impl<M: Modem> Tnc<M> {
                 Report::Host(HostEvent::UnableToConnect) => self.emit(|| Event::UnableToConnect),
                 Report::Host(HostEvent::TimedOut) => self.emit(|| Event::TimedOut),
                 Report::Host(h) => {
+                    if let HostEvent::Connected { caller, answerer, .. } = &h {
+                        let s = self.rx.connected(caller, answerer);
+                        self.received(s);
+                    }
                     if let Some(r) = response(h) {
                         self.say(r);
                     }

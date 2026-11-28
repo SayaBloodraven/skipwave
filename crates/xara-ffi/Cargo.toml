@@ -1,0 +1,17 @@
+[package]
+name = "xara-ffi"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+readme.workspace = true
+repository.workspace = true
+description = "Rust and C interfaces for embedding the xara modem in an app (the desktop app links it). After the NR5P fork's."
+
+[lib]
+crate-type = ["rlib", "staticlib", "cdylib"]
+
+[dependencies]
+xara = { path = "../xara", default-features = false, features = ["registered"] }
+xara-ui.workspace = true

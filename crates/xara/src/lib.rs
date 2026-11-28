@@ -4,6 +4,7 @@ pub mod audio;
 #[cfg(target_os = "macos")]
 mod cf;
 pub mod cli;
+pub mod daemon;
 pub mod flac;
 #[cfg(target_os = "macos")]
 mod hid;
@@ -13,6 +14,7 @@ pub mod monitor;
 pub mod ptt;
 pub mod record;
 pub mod resample;
+pub mod rxtext;
 pub mod signals;
 pub mod station;
 #[cfg(windows)]

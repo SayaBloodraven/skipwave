@@ -129,6 +129,7 @@ pub(crate) fn event(at: Time, e: &Event) -> String {
     match e {
         Event::Host(r) => host(o("host").str("line", &r.to_string()), r),
         Event::Trace(s) => o("trace").str("text", s).end(),
+        Event::Received(s) => o("received").str("text", s).end(),
         Event::UnableToConnect => o("notice").str("kind", "unable_to_connect").end(),
         Event::TimedOut => o("notice").str("kind", "timed_out").end(),
         Event::Control { what, ok } => o("control").str("what", what).bool("ok", *ok).end(),

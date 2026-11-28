@@ -121,6 +121,9 @@ pub enum Event {
         /// The frame's S/N in dB, which its colour follows.
         sn: f64,
     },
+    /// What the modem received, rendered as text (`xara::rxtext`): the link's own data, and
+    /// with the monitor on, other stations' traffic.
+    Received(String),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

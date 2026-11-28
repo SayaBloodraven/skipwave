@@ -1,0 +1,78 @@
+# xara app (Linux and Windows)
+
+An app for the xara modem: the same Rust modem as the `xara` command, linked in through
+`crates/xara-ffi`, with a window. After the NR5P fork's Linux app.
+
+- **Modem**: the link's live status at the top while it runs (state, the station you're
+  linked with, speed level, bitrate, S/N, AFC, bandwidth, modulation, attempts, buffer,
+  PTT / BUSY / CLIP and the RX/TX levels) and **TUNE**: a steady carrier for at most 20 s with
+  the TX drive adjustable live, to set the radio's ALC (use a clear frequency or a dummy
+  load). Below that the settings: call sign, mode, TX drive, *High Speed*, audio in and out,
+  radio mode and PTT, PTT lead and tail, audio delay, ports, LAN access.
+- **Web UI**: opens xara's own web UI (waterfall, constellation, levels, monitor) in your
+  browser.
+- **Received**: what the modem receives, as text. Your own links always show; with *Show
+  other stations' traffic* on, so do VARA HF links, their text and CQs between other stations,
+  as VARA's monitor shows them. Winlink's compressed blocks are named, not shown as noise.
+- **Log**: everything xara logs.
+
+Closing the window stops the modem (releasing PTT first) and quits. The usual VARA ports are
+open while it runs: command 8300, data 8301, KISS 8100, web UI 8080. VarAC, Winlink Express,
+Pat and other VARA clients use it as they would VARA. Don't run VARA, or the `xara` command, on
+the same ports at the same time: the app says so if a port is taken.
+
+The app keeps its own settings in `app.json`, separate from the command's `xara.conf`:
+
+| | Linux | Windows |
+|---|---|---|
+| settings | `~/.config/xara/app.json` | `%APPDATA%\xara\app.json` |
+| web UI settings, debug log, recordings | `~/.local/state/xara` | `%LOCALAPPDATA%\xara\app` |
+
+*Command line* under App copies the equivalent `xara` command, to run it from a terminal
+instead.
+
+## Other programs
+
+Other programs can start the app with the modem running:
+
+    xara-app --start
+
+## Building
+
+Needs Rust. From the repository:
+
+    cargo build --release --manifest-path app/Cargo.toml
+
+The app is `app/target/release/xara-app` (`xara-app.exe` on Windows); copy it anywhere.
+
+On Linux it also needs the PulseAudio development files (Debian / Ubuntu:
+`sudo apt install libpulse-dev`) and the usual libraries a desktop program draws its window
+with. On Linux the first start puts *xara* in your applications menu, with its icon, and
+offers *Open xara when I log in*.
+
+## Audio
+
+Pick your radio's USB audio interface for audio in and out, and turn on radio mode. Without
+radio mode xara only plays into a virtual device, as the command does without `--radio`, so
+nothing reaches a transmitter:
+
+- **Linux**: a PipeWire / PulseAudio null sink, e.g.
+  `pactl load-module module-null-sink sink_name=xara_out`; xara listens to its `.monitor`.
+- **Windows**: a virtual cable (VB-Audio Cable, VB-Matrix). With SDR software (Lyra, Thetis,
+  SDR Console) between xara and the radio, turn on radio mode, pick the virtual cable the SDR
+  program listens to, and set the audio delay (see the setup guide).
+
+## PTT
+
+- **VOX / CAT by the client**: the radio keys itself on the audio, or your client (VarAC with
+  PTT by CAT, Winlink Express) keys it over its own CAT connection.
+- **Serial RTS / DTR**: a serial port's RTS or DTR line. A COM port can only be open in one
+  program: not the one your client uses for CAT.
+- **CM108 / CM119 GPIO**: USB sound cards with a PTT line (AIOC and many interfaces): on
+  Linux by their `/dev/hidraw*` device (readable and writable by you: a udev rule, see
+  `dist/udev`), on Windows by their USB ids, VID:PID[:GPIO] in hex.
+- **rigctld**: hamlib's rigctld keys the radio over CAT (default 127.0.0.1:4532).
+- **Tone (Windows)**: the Digirig Lite: a tone on the right channel keys the radio while the
+  modem plays on the left.
+
+On Linux your user needs access to serial ports (the `dialout` group on most distributions).
