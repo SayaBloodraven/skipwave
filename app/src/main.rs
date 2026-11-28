@@ -10,6 +10,8 @@
 #[cfg(target_os = "linux")]
 mod desktop;
 mod icon;
+#[cfg(windows)]
+mod parent;
 mod settings;
 mod status;
 
@@ -116,6 +118,54 @@ impl Modem {
 
 type Shared = Arc<Mutex<Modem>>;
 
+/// How long the program that started the app may stay disconnected before the app closes: a
+/// client reconnecting (or opening its two ports one after the other) is not letting go.
+/// Short: VarAC closes VARA while it is still disconnecting, and reports its KISS connection
+/// breaking ("Unable to read data from KISS stream") if the modem goes only after that.
+const LET_GO_AFTER: Duration = Duration::from_millis(500);
+/// How long an app started by another program keeps trying to start the modem while the port
+/// is taken: by the app that program just let go of, which closes [`LET_GO_AFTER`] later.
+const RETRY_START_FOR: Duration = Duration::from_secs(15);
+
+/// Follows the program that started the app (VarAC): it lets go of the modem, as with
+/// "Disconnect modem", when its connections close and stay closed.
+struct Follow {
+    name: String,
+    connected: bool,
+    empty_since: Option<std::time::Instant>,
+}
+
+impl Follow {
+    fn new(name: String) -> Self {
+        Self { name, connected: false, empty_since: None }
+    }
+
+    /// True once, when a client that had connected has been gone for [`LET_GO_AFTER`].
+    fn let_go(&mut self, running: bool, connections: usize) -> bool {
+        self.let_go_at(running, connections, std::time::Instant::now())
+    }
+
+    fn let_go_at(&mut self, running: bool, connections: usize, now: std::time::Instant) -> bool {
+        if !running || connections > 0 {
+            // (the modem stopped by hand starts afresh: nothing to let go of yet)
+            self.connected = running;
+            self.empty_since = None;
+            return false;
+        }
+        if !self.connected {
+            return false;
+        }
+        now.duration_since(*self.empty_since.get_or_insert(now)) >= LET_GO_AFTER
+    }
+}
+
+/// Stops the modem (PTT released, ports closed) and closes the window.
+fn close(ctx: &egui::Context, modem: &Shared) {
+    lock(modem).stop();
+    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+    ctx.request_repaint();
+}
+
 fn lock(m: &Shared) -> std::sync::MutexGuard<'_, Modem> {
     m.lock().unwrap_or_else(PoisonError::into_inner)
 }
@@ -126,6 +176,7 @@ enum Tab {
     WebUi,
     Received,
     Log,
+    Settings,
 }
 
 struct App {
@@ -173,17 +224,62 @@ impl App {
         app.pick_default_devices();
         let s = app.settings.lock().unwrap_or_else(PoisonError::into_inner).clone();
         status::PORT.store(s.ui_port, std::sync::atomic::Ordering::Relaxed);
+        if !s.call_valid() {
+            app.tab = Tab::Settings; // first run: nothing to start until there is a call sign
+        }
         if start || s.auto_start {
             lock(&app.modem).start(&s);
         }
+        // Started by VarAC (or another program): close with it, and when it lets go of the
+        // modem ("Disconnect modem"), as VARA does.
+        #[cfg(windows)]
+        let starter = {
+            let (ctx, modem) = (cc.egui_ctx.clone(), app.modem.clone());
+            let watched = parent::watch(move || close(&ctx, &modem));
+            xara_ffi::set_kiss_follows_host(watched.is_some());
+            if let Some(name) = &watched {
+                lock(&app.modem).log.push_back(format!(
+                    "xara-app: started by {name}; closes when it does, or when it disconnects from the modem"
+                ));
+            }
+            watched
+        };
+        #[cfg(not(windows))]
+        let starter: Option<String> = None;
         // Keep the log drained while the window isn't drawing (covered or minimized).
         let (ctx, modem) = (cc.egui_ctx.clone(), app.modem.clone());
         std::thread::Builder::new()
             .name("app-tick".into())
             .spawn(move || {
+                // VarAC may start a new app while the one it let go of still holds the port
+                // (it closes LET_GO_AFTER later): keep trying for a while, not just once.
+                let mut retry = (starter.is_some() && (start || s.auto_start))
+                    .then(|| (s, std::time::Instant::now() + RETRY_START_FOR));
+                let mut follow = starter.map(Follow::new);
+                let mut tick = 0u32;
                 loop {
                     std::thread::sleep(Duration::from_millis(250));
-                    lock(&modem).drain();
+                    tick = tick.wrapping_add(1);
+                    let mut m = lock(&modem);
+                    m.drain();
+                    if let Some((s, until)) = &retry {
+                        if m.running() || std::time::Instant::now() > *until {
+                            retry = None;
+                        } else if tick % 4 == 0 && settings::port_open(s.port) {
+                            m.status = format!("Waiting for port {} to come free…", s.port);
+                        } else if tick % 4 == 0 {
+                            m.start(s);
+                        }
+                    }
+                    let running = m.running();
+                    let gone = follow.as_mut().is_some_and(|f| f.let_go(running, xara_ffi::host_connections()));
+                    if let Some(f) = follow.take_if(|_| gone) {
+                        m.log.push_back(format!("xara-app: {} disconnected from the modem; closing", f.name));
+                        drop(m);
+                        close(&ctx, &modem);
+                    } else {
+                        drop(m);
+                    }
                     ctx.request_repaint();
                 }
             })
@@ -246,9 +342,14 @@ impl App {
 
     fn modem_tab(&mut self, ui: &mut egui::Ui) {
         let running = lock(&self.modem).running();
-        let status = lock(&self.modem).status.clone();
-        let mut s = self.settings.lock().unwrap_or_else(PoisonError::into_inner).clone();
-        let before = s.clone();
+        let s = self.settings.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        let status = match self.live_bw() {
+            // The host program (VarAC's BW500, say) can change the bandwidth the modem started with.
+            Some(bw) if running && s.mode.starts_with("hf") => {
+                format!("Running HF {bw} Hz as {}", s.call.to_uppercase())
+            }
+            _ => lock(&self.modem).status.clone(),
+        };
 
         egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
             ui.group(|ui| {
@@ -280,9 +381,27 @@ impl App {
                         ))
                         .weak(),
                     );
+                } else {
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new("Call sign, audio, PTT and ports are in").weak());
+                        if ui.link("Settings").clicked() {
+                            self.tab = Tab::Settings;
+                        }
+                    });
                 }
             });
+        });
+    }
 
+    fn settings_tab(&mut self, ui: &mut egui::Ui) {
+        let running = lock(&self.modem).running();
+        let mut s = self.settings.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        let before = s.clone();
+
+        egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
+            if running {
+                ui.label(RichText::new("Stop the modem to change these; they apply when it starts.").weak());
+            }
             ui.add_enabled_ui(!running, |ui| {
                 section(ui, "Station", |ui| {
                     egui::Grid::new("station").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
@@ -463,6 +582,14 @@ impl App {
             }
             *self.settings.lock().unwrap_or_else(PoisonError::into_inner) = s;
         }
+    }
+
+    /// The bandwidth the modem is at now, from its last status (a few seconds old at most).
+    fn live_bw(&self) -> Option<String> {
+        let latest = self.status.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        let (t, st) = latest?;
+        (t.elapsed() < Duration::from_secs(5) && !st.bw.is_empty() && st.bw.bytes().all(|b| b.is_ascii_digit()))
+            .then_some(st.bw)
     }
 
     /// The link as the web UI shows it: state, peer, speed level, bitrate, S/N, levels.
@@ -701,6 +828,7 @@ impl eframe::App for App {
                     (Tab::WebUi, "〰 Web UI"),
                     (Tab::Received, "💬 Received"),
                     (Tab::Log, "☰ Log"),
+                    (Tab::Settings, "⚙ Settings"),
                 ] {
                     ui.selectable_value(&mut self.tab, tab, RichText::new(label).size(15.0));
                 }
@@ -712,6 +840,7 @@ impl eframe::App for App {
             Tab::WebUi => self.web_tab(ui),
             Tab::Received => self.text_tab(ui, true),
             Tab::Log => self.text_tab(ui, false),
+            Tab::Settings => self.settings_tab(ui),
         });
         ctx.request_repaint_after(Duration::from_millis(250));
     }
@@ -800,4 +929,40 @@ fn main() -> eframe::Result<()> {
         ..Default::default()
     };
     eframe::run_native("xara", options, Box::new(move |cc| Ok(Box::new(App::new(cc, start)))))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Instant;
+
+    #[test]
+    fn the_starter_lets_go_only_after_connecting_and_staying_away() {
+        let t0 = Instant::now();
+        let at = |ms: u64| t0 + Duration::from_millis(ms);
+        let mut f = Follow::new("VarAC.exe".into());
+        // Not yet connected: the modem waits for VarAC however long it takes.
+        assert!(!f.let_go_at(true, 0, at(0)));
+        assert!(!f.let_go_at(true, 0, at(60_000)));
+        assert!(!f.let_go_at(true, 2, at(61_000)));
+        // A gap shorter than LET_GO_AFTER is not letting go.
+        assert!(!f.let_go_at(true, 0, at(62_000)));
+        assert!(!f.let_go_at(true, 1, at(62_250)));
+        assert!(!f.let_go_at(true, 0, at(63_000)));
+        assert!(!f.let_go_at(true, 0, at(63_250)));
+        assert!(f.let_go_at(true, 0, at(63_500)));
+    }
+
+    #[test]
+    fn a_modem_stopped_by_hand_does_not_close_the_app() {
+        let t0 = Instant::now();
+        let at = |s: u64| t0 + Duration::from_secs(s);
+        let mut f = Follow::new("VarAC.exe".into());
+        assert!(!f.let_go_at(true, 2, at(0)));
+        assert!(!f.let_go_at(false, 0, at(1)));
+        assert!(!f.let_go_at(false, 0, at(30)));
+        // Started again: VarAC has to connect again before its leaving counts.
+        assert!(!f.let_go_at(true, 0, at(31)));
+        assert!(!f.let_go_at(true, 0, at(40)));
+    }
 }

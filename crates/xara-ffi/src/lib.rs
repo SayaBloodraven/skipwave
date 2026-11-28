@@ -118,6 +118,18 @@ pub fn next_received() -> Option<String> {
     RX.lock().unwrap_or_else(PoisonError::into_inner).pop_front()
 }
 
+/// How many host programs' connections (command and data ports) are open; 0 when none is.
+pub fn host_connections() -> usize {
+    if RUNNING.load(Ordering::SeqCst) { xara::tnc::HOST_CONNECTIONS.load(Ordering::Relaxed) } else { 0 }
+}
+
+/// Close the KISS clients' connections the moment the host program's close, as when that
+/// program closes the modem (VarAC's "Disconnect modem" closes VARA while leaving its KISS
+/// connection open).
+pub fn set_kiss_follows_host(on: bool) {
+    xara::tnc::KISS_FOLLOWS_HOST.store(on, Ordering::Relaxed);
+}
+
 pub fn version() -> &'static str {
     env!("CARGO_PKG_VERSION")
 }

@@ -1,5 +1,5 @@
-# Builds the ready-built Windows zip to hand to other people: the three programs, the
-# installer and uninstaller, a settings example, a readme, the setup guide, the licence and
+# Builds the ready-built Windows zip to hand to other people: the three programs and the app,
+# the installer and uninstaller, a settings example, a readme, the setup guide, the licence and
 # the notices of the libraries built in. Nobody needs Rust to use it. Also writes the
 # matching source zip (the committed tree), to hand out beside it.
 #
@@ -25,6 +25,9 @@ try {
     $env:RUSTFLAGS = '-C target-feature=+crt-static'
     cargo build --release --locked --target-dir target\package
     if ($LASTEXITCODE -ne 0) { throw "cargo build failed" }
+    # The app is its own workspace, so its window libraries stay out of the modem's build.
+    cargo build --release --locked --manifest-path app\Cargo.toml --target-dir target\package-app
+    if ($LASTEXITCODE -ne 0) { throw "cargo build of the app failed" }
 } finally {
     $env:RUSTFLAGS = $saved
     Pop-Location
@@ -38,6 +41,7 @@ New-Item -ItemType Directory -Force $stage | Out-Null
 foreach ($exe in 'xara.exe', 'xara-monitor.exe', 'xara-keygen.exe') {
     Copy-Item (Join-Path $root "target\package\release\$exe") $stage
 }
+Copy-Item (Join-Path $root 'target\package-app\release\xara-app.exe') $stage
 $win = Join-Path $root 'dist\windows'
 foreach ($f in 'install.cmd', 'install.ps1', 'uninstall.cmd', 'uninstall.ps1', 'xara.conf.example', 'Setup-Guide.pdf') {
     Copy-Item (Join-Path $win $f) $stage
@@ -59,8 +63,8 @@ if (Test-Path $zip) { Remove-Item $zip -Force }
 Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
 $archive = [IO.Compression.ZipFile]::Open($zip, [IO.Compression.ZipArchiveMode]::Create)
 try {
-    foreach ($f in Get-ChildItem $stage -File) {
-        $entry = "$name/$($f.Name)"
+    foreach ($f in Get-ChildItem $stage -File -Recurse) {
+        $entry = "$name/" + $f.FullName.Substring($stage.Length + 1).Replace('\', '/')
         $level = [IO.Compression.CompressionLevel]::Optimal
         [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive, $f.FullName, $entry, $level)
     }

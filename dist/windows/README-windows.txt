@@ -21,18 +21,48 @@ Install
 1. Unzip this folder anywhere, for example to your Downloads folder.
 2. Double-click install.cmd (or run it from a Command Prompt).
 
-That copies xara.exe, xara-monitor.exe and xara-keygen.exe to
-%LOCALAPPDATA%\Programs\xara, adds them to your PATH, and creates your
-settings file %APPDATA%\xara\xara.conf. Open a NEW Command Prompt afterwards so
-it finds xara. Running install.cmd again updates the programs and never
-touches your settings.
+That copies the programs to %LOCALAPPDATA%\Programs\xara, adds them to your
+PATH, puts "xara" in the Start menu, and creates your settings file
+%APPDATA%\xara\xara.conf. Running install.cmd again updates the programs and
+never touches your settings.
+
+There are two ways to run the modem; pick one:
+
+- the app, xara-app.exe: a window with the settings, the link's status, Tune
+  and what is received:
+
+      %LOCALAPPDATA%\Programs\xara\xara-app.exe
+
+- the console program, xara.exe, which reads xara.conf and shows the same
+  things on a web page. Open a NEW Command Prompt after installing so it finds
+  xara.
 
 If Windows says "Windows protected your PC", click "More info", then "Run
 anyway": the programs are not code-signed.
 
 
-Set up
-------
+The app
+-------
+
+1. Close VARA if it is running (only one modem can use port 8300).
+2. Open xara from the Start menu. On the Settings tab set your call sign, the
+   mode, the audio in and out, and under "Radio mode" the PTT (see the PTT
+   list below). Tick "Start the modem when xara opens" under App.
+3. Let VarAC start it as it starts VARA: in VarAC's settings set "VARA file
+   path" to the app's full path, written out:
+
+       C:\Users\YOU\AppData\Local\Programs\xara\xara-app.exe
+
+   VarAC's file dialog only lists VARA's own programs: type *.exe in its
+   "File name" box and press Enter, then pick xara-app.exe (not xara.exe), or
+   paste the whole path there. Tick "Start modem upon startup": VarAC then
+   opens the app, the app starts the modem, and the app closes when VarAC
+   quits or disconnects from the modem, as VARA does. Or leave that box
+   unticked and open the app yourself before VarAC.
+
+
+The console program
+-------------------
 
 1. Find your radio's sound devices:
 
@@ -53,7 +83,7 @@ Set up
 
    A piece of a device name is enough if only one device has it.
 
-3. PTT, pick one:
+3. PTT, pick one (the app's PTT list offers the same):
 
        ptt = vox              your logging/chat program keys the radio over its
                               own CAT (VarAC "PTT: CAT", Winlink Express...):
@@ -69,8 +99,8 @@ Set up
    CAT program uses.
 
 
-Run
----
+Run the console program
+-----------------------
 
 1. Close VARA if it is running (only one modem can use port 8300), and tell
    your program not to start VARA itself (VarAC: Settings > Vara, untick
@@ -117,5 +147,5 @@ Good to know
 Uninstall
 ---------
 
-Double-click uninstall.cmd. It removes the programs and their PATH entry and
-keeps your settings in %APPDATA%\xara.
+Double-click uninstall.cmd. It removes the programs, the Start menu entry and
+the PATH entry, and keeps your settings in %APPDATA%\xara.

@@ -120,6 +120,15 @@ impl KissServer {
         self.clients.lock().unwrap().iter().any(Option::is_some)
     }
 
+    /// Closes every client's connection (they may connect again).
+    pub fn drop_clients(&self) {
+        for c in self.clients.lock().unwrap().iter_mut() {
+            if let Some((_, w)) = c.take() {
+                w.close();
+            }
+        }
+    }
+
     pub fn send(&self, cmd: u8, data: &[u8]) {
         let frame = escape(cmd, data);
         for (_, w) in self.clients.lock().unwrap().iter().flatten() {

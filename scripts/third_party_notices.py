@@ -3,7 +3,7 @@
     python scripts/third_party_notices.py [target] > THIRD-PARTY-NOTICES.txt
 
 Lists every crate the target's build links in (normal dependencies of the workspace's
-binaries), with its licence, where its source is published, and the text of the licence
+binaries, and of the app's own workspace in app/), with its licence, where its source is published, and the text of the licence
 files it ships. Default target: x86_64-pc-windows-msvc.
 """
 
@@ -16,9 +16,14 @@ TARGET = sys.argv[1] if len(sys.argv) > 1 else "x86_64-pc-windows-msvc"
 LICENCE_FILES = ("LICENSE", "LICENCE", "COPYING", "NOTICE", "UNLICENSE")
 
 
-def metadata():
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+MANIFESTS = (ROOT / "Cargo.toml", ROOT / "app" / "Cargo.toml")
+
+
+def metadata(manifest):
     out = subprocess.run(
-        ["cargo", "metadata", "--format-version", "1", "--locked", "--filter-platform", TARGET],
+        ["cargo", "metadata", "--format-version", "1", "--locked", "--filter-platform", TARGET,
+         "--manifest-path", str(manifest)],
         check=True,
         capture_output=True,
         text=True,
@@ -38,8 +43,8 @@ def linked(meta):
         for dep in nodes[pid]["deps"]:
             if any(k["kind"] is None for k in dep["dep_kinds"]):
                 todo.append(dep["pkg"])
-    members = set(meta["workspace_members"])
-    return [p for p in meta["packages"] if p["id"] in seen and p["id"] not in members]
+    # xara's own crates: the workspace's members, and the app's path dependencies on them.
+    return [p for p in meta["packages"] if p["id"] in seen and p.get("source")]
 
 
 def licence_texts(pkg):
@@ -53,8 +58,11 @@ def licence_texts(pkg):
 
 
 def main():
-    meta = metadata()
-    pkgs = sorted(linked(meta), key=lambda p: (p["name"], p["version"]))
+    pkgs = {}
+    for manifest in MANIFESTS:
+        for p in linked(metadata(manifest)):
+            pkgs[(p["name"], p["version"])] = p
+    pkgs = [pkgs[k] for k in sorted(pkgs)]
     out = []
     w = out.append
     w("Third-party software in xara")

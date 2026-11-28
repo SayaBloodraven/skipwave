@@ -115,7 +115,7 @@ function handle(m) {
     case "received":
       $("rxtext-none").hidden = true;
       $("rxtext").hidden = false;
-      rxtext.add({ ts: m.ts, cls: rxClass(m.text), text: m.text.replace(/\n$/, ""), level: 0 });
+      rxtext.add({ ts: m.ts, cls: rxClass(m.text), text: m.text.replace(/^\n|\n$/g, ""), level: 0 });
       break;
     case "monitor":
       mlog.add({ ts: m.ts, cls: m.rec.t, text: `${m.bw}  ${m.text}`, level: MONITOR_EVENTS.has(m.rec.t) ? 0 : 1 });

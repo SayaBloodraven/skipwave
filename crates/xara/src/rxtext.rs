@@ -45,27 +45,39 @@ pub struct RxText {
     own: bool,
     winlink: bool,
     others_winlink: bool,
+    /// The last text shown did not end its line: a link's text comes in pieces as it
+    /// arrives, and a marker, beacon or CQ after it starts a line of its own.
+    open: bool,
 }
 
 impl RxText {
     pub fn connected(&mut self, caller: &str, answerer: &str) -> String {
         (self.own, self.winlink) = (true, false);
-        format!("— connected {caller} → {answerer} —\n")
+        self.line(format!("— connected {caller} → {answerer} —"))
     }
 
     pub fn disconnected(&mut self) -> String {
         (self.own, self.winlink) = (false, false);
-        "— disconnected —\n".into()
+        self.line("— disconnected —".into())
     }
 
     pub fn data(&mut self, d: &[u8]) -> String {
         self.winlink |= winlink(d);
-        render(d, self.winlink)
+        let s = render(d, self.winlink);
+        self.text(s)
     }
 
-    /// A broadcast frame this station decoded (a beacon, a CQ through KISS).
-    pub fn kiss(&mut self, frame: &[u8]) -> String {
-        format!("[KISS {} bytes] {}\n", frame.len(), printable(frame).trim_end())
+    /// A broadcast frame this station decoded: a VarAC beacon as its call and grid square,
+    /// an AX.25 frame (VarAC's broadcast messages) as sender, addressee and text.
+    pub fn kiss(&mut self, cmd: u8, frame: &[u8]) -> String {
+        let s = if let Some(b) = crate::monitor::live::varac_beacon(cmd, frame) {
+            format!("VarAC beacon {} {}", b.call, b.grid)
+        } else if let Some((from, to, info)) = ax25_ui(frame) {
+            format!("{from} → {to}: {}", render(info, false).trim_end())
+        } else {
+            format!("[KISS {} bytes] {}", frame.len(), printable(frame).trim_end())
+        };
+        self.line(s)
     }
 
     /// Other stations' links, their data and their CQs, from one of the monitor's lines.
@@ -74,19 +86,78 @@ impl RxText {
         match &l.rec {
             Record::Header { call, answerer, .. } if !self.own => {
                 self.others_winlink = false;
-                Some(format!("— heard {call} → {answerer} ({} Hz) —\n", bw.hz()))
+                Some(self.line(format!("— heard {call} → {answerer} ({} Hz) —", bw.hz())))
             }
             Record::Payload { body: Body::Data { data, .. }, .. } if !self.own => {
                 self.others_winlink |= winlink(data);
-                Some(render(data, self.others_winlink)).filter(|s| !s.is_empty())
+                let s = render(data, self.others_winlink);
+                Some(self.text(s)).filter(|s| !s.is_empty())
             }
+            // A connect call heard and nothing after it: no link to mark the end of.
+            Record::LinkEnd { caller, bytes, .. } if caller == "?" && bytes.iter().all(|&b| b == 0) => None,
             Record::LinkEnd { caller, answerer, why, .. } if !self.own => {
-                Some(format!("— {caller} → {answerer} ended ({why}) —\n"))
+                Some(self.line(format!("— {caller} → {answerer} ended ({why}) —")))
             }
-            Record::Cq { line, .. } => Some(format!("{line}\n")),
+            Record::Cq { line, .. } => Some(self.line(line.clone())),
             _ => None,
         }
     }
+
+    /// A line of its own, after a line break if the text before it was still open.
+    fn line(&mut self, s: String) -> String {
+        let s = if self.open { format!("\n{s}\n") } else { format!("{s}\n") };
+        self.open = false;
+        s
+    }
+
+    /// Text as it arrives, which may end in the middle of a line.
+    fn text(&mut self, s: String) -> String {
+        if !s.is_empty() {
+            self.open = !s.ends_with('\n');
+        }
+        s
+    }
+}
+
+/// An AX.25 UI frame without its flags and checksum, as KISS carries it: the addressee,
+/// the sender and any digipeaters, 7 bytes each with the characters shifted left one bit,
+/// then control 0x03, the protocol id, and the information field. VarAC's broadcast
+/// messages give each call 7 characters instead of 6, so 8 bytes an address.
+fn ax25_ui(d: &[u8]) -> Option<(String, String, &[u8])> {
+    ax25_ui_with(d, 7).or_else(|| ax25_ui_with(d, 8))
+}
+
+fn ax25_ui_with(d: &[u8], len: usize) -> Option<(String, String, &[u8])> {
+    let call = |a: &[u8]| -> Option<String> {
+        let mut c = String::new();
+        for &b in &a[..len - 1] {
+            let ch = (b >> 1) as char;
+            match ch {
+                'A'..='Z' | '0'..='9' => c.push(ch),
+                ' ' => {}
+                _ => return None,
+            }
+        }
+        let ssid = (a[len - 1] >> 1) & 0x0f;
+        (!c.is_empty()).then(|| if ssid == 0 { c } else { format!("{c}-{ssid}") })
+    };
+    let mut n = 0;
+    loop {
+        let a = d.get(n * len..(n + 1) * len)?;
+        call(a)?;
+        n += 1;
+        if a[len - 1] & 1 == 1 {
+            break;
+        }
+        if n == 10 {
+            return None;
+        }
+    }
+    let end = n * len;
+    if n < 2 || d.get(end) != Some(&0x03) || d.len() < end + 2 {
+        return None;
+    }
+    Some((call(&d[len..2 * len])?, call(&d[..len])?, &d[end + 2..]))
 }
 
 /// Share of characters that read as text once decoded: invalid UTF-8 and control codes don't.
@@ -199,5 +270,47 @@ mod tests {
         rx.connected("N0CALL", "W1AW");
         assert_eq!(rx.heard(bw, &line(header())), None);
         assert_eq!(rx.heard(bw, &line(payload(b"our own link\r"))), None);
+    }
+
+    /// A connect call heard with nothing after it leaves no "ended" line.
+    #[test]
+    fn an_empty_unnamed_link_is_not_marked() {
+        let mut rx = RxText::default();
+        let end = |caller: &str, bytes| Record::LinkEnd {
+            caller: caller.into(),
+            answerer: "#57703D".into(),
+            why: "new connect".into(),
+            secs: 2.8,
+            bytes,
+        };
+        assert_eq!(rx.heard(Bandwidth::Hz500, &line(end("?", [0; 3]))), None);
+        assert!(rx.heard(Bandwidth::Hz500, &line(end("?", [0, 9, 0]))).is_some());
+        assert!(rx.heard(Bandwidth::Hz500, &line(end("K1YEM", [0; 3]))).is_some());
+    }
+
+    /// A link's text arrives in pieces; what comes next starts its own line.
+    #[test]
+    fn markers_and_beacons_start_their_own_line() {
+        let mut rx = RxText::default();
+        assert_eq!(rx.connected("N4WXI", "N1AMD"), "— connected N4WXI → N1AMD —\n");
+        assert_eq!(rx.data(b"7 <Q:300>"), "7 <Q:300>");
+        assert_eq!(rx.data(b"4 <TL>"), "4 <TL>");
+        assert_eq!(rx.kiss(2, b"20OEM26EJWX5OKE     "), "\nVarAC beacon WX5OKE EM26EJ\n");
+        assert_eq!(rx.data(b"done\r"), "done\n");
+        assert_eq!(rx.disconnected(), "— disconnected —\n");
+    }
+
+    /// VarAC's broadcast messages are AX.25 UI frames: shown as sender → addressee: text.
+    #[test]
+    fn ax25_broadcasts_show_their_calls() {
+        let mut rx = RxText::default();
+        let f = b"\x82\x98\x98@@@@`\xaeh\x90\xa8\xa0@@a\x03\xf0Happy after Thanksgiving! ";
+        assert_eq!(rx.kiss(1, f), "W4HTP → ALL: Happy after Thanksgiving!\n");
+        let f = b"\x96\x98n\xa2\xa4@@`\xac\x9eb\x86\x84\x98@a\x03\xf0<SMP>";
+        assert_eq!(rx.kiss(1, f), "VO1CBL → KL7QR: <SMP>\n");
+        // Standard AX.25, 7 bytes an address: N0CALL-1 → APRS
+        let f = b"\x82\xa0\xa4\xa6@@`\x9c`\x86\x82\x98\x98c\x03\xf0hello";
+        assert_eq!(rx.kiss(1, f), "N0CALL-1 → APRS: hello\n");
+        assert_eq!(rx.kiss(1, b"not ax.25 at all"), "[KISS 16 bytes] not ax.25 at all\n");
     }
 }

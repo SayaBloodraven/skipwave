@@ -100,9 +100,9 @@ fn candidates(bytes: &[u8]) -> Vec<String> {
 /// characters come before the grid is not known for certain, so the grid is looked for
 /// anywhere, and what follows it must be a whole callsign.
 #[derive(Debug, PartialEq, Eq)]
-struct Beacon {
-    call: String,
-    grid: String,
+pub(crate) struct Beacon {
+    pub call: String,
+    pub grid: String,
 }
 
 fn grid6(g: &[u8]) -> bool {
@@ -111,7 +111,7 @@ fn grid6(g: &[u8]) -> bool {
     g.len() == 6 && field(g[0]) && field(g[1]) && g[2..4].iter().all(u8::is_ascii_digit) && sub(g[4]) && sub(g[5])
 }
 
-fn varac_beacon(cmd: u8, data: &[u8]) -> Option<Beacon> {
+pub(crate) fn varac_beacon(cmd: u8, data: &[u8]) -> Option<Beacon> {
     if cmd != 2 || data.len() > 64 {
         return None;
     }

@@ -63,12 +63,15 @@ or from Command Prompt, in the source folder:
     dist\windows\install
 
 (`install.cmd` runs the same script; add `-NoBuild` to install what
-`targetelease` already holds.)
+`target\release` and `app\target\release` already hold.)
 
-this puts `xara.exe`, `xara-monitor.exe` and `xara-keygen.exe` in
-`%LOCALAPPDATA%\Programs\xara` (added to your PATH) and creates
+this puts `xara.exe`, `xara-monitor.exe`, `xara-keygen.exe` and the app
+`xara-app.exe` in `%LOCALAPPDATA%\Programs\xara` (added to your PATH), with
+a Start menu entry for the app, and creates
 `%APPDATA%\xara\xara.conf` from `dist\windows\xara.conf.example` if you
 have none. xara reads that file on every start.
+
+`scripts\package_windows.ps1` builds the same as a zip to hand out.
 
 audio goes through WASAPI (`--audio wasapi`, the default). Windows converts
 xara's 48 kHz mono to whatever format each device runs at. devices are named

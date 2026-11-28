@@ -6,11 +6,21 @@
   this station (chat as text, binary and Winlink's compressed blocks as a
   one-line summary, connected and disconnected markers), and with `--monitor`
   other stations' links, their text and CQs. The host programs still get the
-  bytes unchanged. After the NR5P fork's `rxtext`
+  bytes unchanged. VarAC beacons show as call and grid square, VarAC's
+  broadcast messages as sender â†’ addressee: text, a beacon or marker after a
+  link's text starts its own line, and a connect call heard with nothing after
+  it leaves no "ended" line. After the NR5P fork's `rxtext`
 - `xara-app` (app/): the modem with a window for Linux and Windows: settings,
   live link status, Tune with live TX drive, received text and log, the web
   UI a click away. After the NR5P fork's Linux app; on Windows it also offers
-  the tone PTT and lists COM ports
+  the tone PTT and lists COM ports. Its Settings tab holds the settings, the
+  Modem tab the status, whose line names the bandwidth the modem is at now
+  (VarAC's BW500 included). The Windows zip and installer include it, with a
+  Start menu entry. Started by VarAC (or another program), it closes as VARA
+  does: when that program quits, and when it disconnects from the modem
+  ("Disconnect modem", which sends no command), closing the KISS connection
+  at once as VARA does; a copy started while the last one still holds the
+  port waits for it, for up to 15 s
 - `crates/xara-ffi`: the modem embedded in an app, from Rust or C
   (include/xara.h): start, stop, Tune, TX drive, log lines and received text.
   The modem itself moved from the `xara` command into the library
@@ -60,7 +70,7 @@
   computer's devices (a saved one that is missing shows as "not found");
   on Windows, device names with spaces and brackets can be saved
 - web UI: a Modulation tile names the waveform of the current speed level
-  (FSK, "N carriers · QPSK", "OFDM N carriers · 16QAM"); from the NR5P fork
+  (FSK, "N carriers Â· QPSK", "OFDM N carriers Â· 16QAM"); from the NR5P fork
 - `--audio-latency-ms N` (also `audio-latency-ms = N` in the config, and
   "Audio delay outside xara" on the web UI): allows for audio delay that
   xara cannot measure, such as SDR software or an audio mixer between xara

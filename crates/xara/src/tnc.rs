@@ -11,6 +11,15 @@ use xara_phy::fm::level::FmBandwidth;
 use xara_ui::telemetry::{Bitrate, Control, Event, Telemetry, UI_TUNE_LIMIT};
 const REGISTERED_AFTER: Time = 5 * SECOND;
 pub const HOST_TUNE_LIMIT: Time = 60 * SECOND;
+
+/// How many host connections (command and data ports) are open, for an app embedding the
+/// modem: VarAC drops them when it lets go of the modem, sending no command first.
+pub static HOST_CONNECTIONS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// Close the KISS clients' connections when the host's close, for an app that a host program
+/// started and closes with it: VarAC leaves its KISS connection open on "Disconnect modem", and
+/// reports it breaking unless that happens while it disconnects, as when it kills VARA.
+pub static KISS_FOLLOWS_HOST: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 pub const RESTART_DELAY: Time = 3 * SECOND / 10;
 const ALIVE_EVERY: Time = 60 * SECOND;
 const HOST_INPUTS_PER_CALL: usize = 32;
@@ -52,6 +61,7 @@ pub struct Tnc<M: Modem> {
 
 impl<M: Modem> Tnc<M> {
     pub fn new(station: M, host: Host) -> Self {
+        HOST_CONNECTIONS.store(0, std::sync::atomic::Ordering::Relaxed);
         Self {
             alive_at: station.now() + ALIVE_EVERY,
             station,
@@ -151,8 +161,20 @@ impl<M: Modem> Tnc<M> {
                     self.station.send(&d);
                     self.hold_data();
                 }
-                Input::Connected => self.toggle_busy(),
-                Input::Closed => self.host_dropped(),
+                Input::Connected => {
+                    HOST_CONNECTIONS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    self.toggle_busy();
+                }
+                Input::Closed => {
+                    // One port closing closes the other too, and this comes once for both.
+                    HOST_CONNECTIONS.store(0, std::sync::atomic::Ordering::Relaxed);
+                    if KISS_FOLLOWS_HOST.load(std::sync::atomic::Ordering::Relaxed) {
+                        if let Some(k) = &self.kiss {
+                            k.drop_clients();
+                        }
+                    }
+                    self.host_dropped();
+                }
             }
         }
         self.flush();
@@ -539,7 +561,7 @@ impl<M: Modem> Tnc<M> {
                 Report::UnencryptedLink => self.say(Response::UnencryptedLink),
                 Report::Line(l) => self.say(Response::Line(l)),
                 Report::Kiss(cmd, data) => {
-                    let s = self.rx.kiss(&data);
+                    let s = self.rx.kiss(cmd.byte(), &data);
                     self.received(s);
                     if let Some(k) = &self.kiss {
                         k.send(cmd.byte(), &data);
