@@ -1,7 +1,10 @@
 # Changelog
 
-## unreleased
+## XaraNext 1.3.1
 
+- `xara-app` has its own icon, an antenna, in Explorer, the Start menu and
+  the taskbar; on the taskbar its wave lines show while the modem runs and
+  go when it stops
 - received data as text: the web UI's new Received box shows what links send
   this station (chat as text, binary and Winlink's compressed blocks as a
   one-line summary, connected and disconnected markers), and with `--monitor`
@@ -21,6 +24,9 @@
   ("Disconnect modem", which sends no command), closing the KISS connection
   at once as VARA does; a copy started while the last one still holds the
   port waits for it, for up to 15 s
+- the log file (`--log`, the app's "Keep a debug log") records the bytes on the
+  data port both ways (`< data` to the host, `> data` from it), escaped onto one
+  line, so garbled data a host reports can be traced to one side or the other
 - `crates/xara-ffi`: the modem embedded in an app, from Rust or C
   (include/xara.h): start, stop, Tune, TX drive, log lines and received text.
   The modem itself moved from the `xara` command into the library

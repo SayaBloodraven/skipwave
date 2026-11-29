@@ -159,6 +159,12 @@ impl Follow {
     }
 }
 
+/// The window's icon: with its waves while the modem runs, a bare mast when it is stopped.
+fn window_icon(on: bool) -> egui::IconData {
+    let size = 64;
+    egui::IconData { rgba: icon::icon_rgba(size, on), width: size, height: size }
+}
+
 /// Stops the modem (PTT released, ports closed) and closes the window.
 fn close(ctx: &egui::Context, modem: &Shared) {
     lock(modem).stop();
@@ -257,6 +263,7 @@ impl App {
                     .then(|| (s, std::time::Instant::now() + RETRY_START_FOR));
                 let mut follow = starter.map(Follow::new);
                 let mut tick = 0u32;
+                let mut icon_on = true; // (as main sets it)
                 loop {
                     std::thread::sleep(Duration::from_millis(250));
                     tick = tick.wrapping_add(1);
@@ -272,6 +279,11 @@ impl App {
                         }
                     }
                     let running = m.running();
+                    // The window's and taskbar's icon: its waves while the modem runs.
+                    if running != icon_on {
+                        icon_on = running;
+                        ctx.send_viewport_cmd(egui::ViewportCommand::Icon(Some(Arc::new(window_icon(running)))));
+                    }
                     let gone = follow.as_mut().is_some_and(|f| f.let_go(running, xara_ffi::host_connections()));
                     if let Some(f) = follow.take_if(|_| gone) {
                         m.log.push_back(format!("xara-app: {} disconnected from the modem; closing", f.name));
@@ -917,8 +929,7 @@ fn glob_dev(dir: &str, prefix: &str) -> Vec<String> {
 fn main() -> eframe::Result<()> {
     let start = std::env::args().any(|a| a == "--start" || a == "xara://start" || a == "xara://start/");
     desktop::install();
-    let size = 64;
-    let icon = egui::IconData { rgba: icon::icon_rgba(size, true), width: size, height: size };
+    let icon = window_icon(true);
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("xara")

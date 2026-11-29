@@ -158,6 +158,7 @@ impl<M: Modem> Tnc<M> {
                     self.say(Response::Wrong);
                 }
                 Input::Data(d) => {
+                    self.log_data(">", &d);
                     self.station.send(&d);
                     self.hold_data();
                 }
@@ -338,6 +339,15 @@ impl<M: Modem> Tnc<M> {
     fn echo(&self, s: &str) {
         if self.echo || crate::log::to_file() {
             crate::log::line(self.echo, format_args!("{:10.3} {s}", secs(self.station.now())));
+        }
+    }
+
+    /// The bytes on the data port, `<` to the host and `>` from it, in the log file only (not
+    /// the console): to tell, when a host reports garbled data, what the modem handed over.
+    fn log_data(&self, dir: &str, d: &[u8]) {
+        if crate::log::to_file() {
+            let at = secs(self.station.now());
+            crate::log::line(false, format_args!("{at:10.3} {dir} data {} B \"{}\"", d.len(), escaped(d)));
         }
     }
 
@@ -577,6 +587,7 @@ impl<M: Modem> Tnc<M> {
                     self.say(Response::Bitrate { level, bps, tx });
                 }
                 Report::Host(HostEvent::Data(d)) => {
+                    self.log_data("<", &d);
                     let s = self.rx.data(&d);
                     self.received(s);
                     self.host.data(&d);
@@ -609,6 +620,26 @@ impl<M: Modem> Tnc<M> {
     }
 }
 
+/// Bytes as a log can show them: printable ASCII as is, `"` and `\` escaped, line ends as
+/// `\r` `\n`, anything else as `\xNN`, so compressed or binary data stays on one line.
+fn escaped(d: &[u8]) -> String {
+    use std::fmt::Write;
+    let mut s = String::with_capacity(d.len());
+    for &b in d {
+        match b {
+            b'"' => s.push_str("\\\""),
+            b'\\' => s.push_str("\\\\"),
+            b'\r' => s.push_str("\\r"),
+            b'\n' => s.push_str("\\n"),
+            0x20..=0x7e => s.push(b as char),
+            _ => {
+                let _ = write!(s, "\\x{b:02x}");
+            }
+        }
+    }
+    s
+}
+
 fn registered(cfg: &impl HostConfig) -> Response {
     Response::Registered(cfg.host().registered.then(|| cfg.host().mycalls.clone()))
 }
@@ -636,4 +667,16 @@ pub fn response(h: HostEvent) -> Option<Response> {
         | HostEvent::RxFrame(_)
         | HostEvent::Log(_) => return None,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::escaped;
+
+    #[test]
+    fn logged_data_stays_on_one_line_and_shows_every_byte() {
+        assert_eq!(escaped(b"16 <BG:WELCOME.TXT>"), "16 <BG:WELCOME.TXT>");
+        assert_eq!(escaped(b"73\r\nDE \"K7NGS\" \\"), r#"73\r\nDE \"K7NGS\" \\"#);
+        assert_eq!(escaped(&[0x00, 0x1f, 0x7f, 0xff]), r"\x00\x1f\x7f\xff");
+    }
 }

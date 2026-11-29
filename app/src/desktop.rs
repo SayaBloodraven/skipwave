@@ -42,7 +42,10 @@ pub fn install() {
     for size in [16u32, 32, 48, 64, 128, 256] {
         let dir = data_home().join(format!("icons/hicolor/{size}x{size}/apps"));
         if std::fs::create_dir_all(&dir).is_ok() {
-            let _ = std::fs::write(dir.join(format!("{APP_ID}.png")), png(size, &crate::icon::icon_rgba(size, true)));
+            let _ = std::fs::write(
+                dir.join(format!("{APP_ID}.png")),
+                crate::icon::png(size, &crate::icon::icon_rgba(size, true)),
+            );
         }
     }
     if std::fs::create_dir_all(&apps).is_ok() {
@@ -72,62 +75,13 @@ pub fn set_login_item(on: bool) {
     }
 }
 
-/// An RGBA image as a PNG (uncompressed deflate blocks: the icons are small).
-pub fn png(size: u32, rgba: &[u8]) -> Vec<u8> {
-    fn crc32(data: &[u8]) -> u32 {
-        let mut c = !0u32;
-        for &b in data {
-            c ^= b as u32;
-            for _ in 0..8 {
-                c = if c & 1 != 0 { 0xEDB8_8320 ^ (c >> 1) } else { c >> 1 };
-            }
-        }
-        !c
-    }
-    fn chunk(out: &mut Vec<u8>, kind: &[u8; 4], data: &[u8]) {
-        out.extend_from_slice(&(data.len() as u32).to_be_bytes());
-        let mut body = kind.to_vec();
-        body.extend_from_slice(data);
-        out.extend_from_slice(&body);
-        out.extend_from_slice(&crc32(&body).to_be_bytes());
-    }
-    let row = size as usize * 4;
-    let mut raw = Vec::with_capacity((row + 1) * size as usize);
-    for y in 0..size as usize {
-        raw.push(0); // filter: none
-        raw.extend_from_slice(&rgba[y * row..(y + 1) * row]);
-    }
-    let mut z = vec![0x78, 0x01];
-    let blocks: Vec<&[u8]> = raw.chunks(65_535).collect();
-    for (i, b) in blocks.iter().enumerate() {
-        z.push(u8::from(i + 1 == blocks.len()));
-        z.extend_from_slice(&(b.len() as u16).to_le_bytes());
-        z.extend_from_slice(&(!(b.len() as u16)).to_le_bytes());
-        z.extend_from_slice(b);
-    }
-    let (mut a, mut b) = (1u32, 0u32);
-    for &x in &raw {
-        a = (a + x as u32) % 65_521;
-        b = (b + a) % 65_521;
-    }
-    z.extend_from_slice(&((b << 16) | a).to_be_bytes());
-    let mut out = b"\x89PNG\r\n\x1a\n".to_vec();
-    let mut ihdr = size.to_be_bytes().to_vec();
-    ihdr.extend_from_slice(&size.to_be_bytes());
-    ihdr.extend_from_slice(&[8, 6, 0, 0, 0]);
-    chunk(&mut out, b"IHDR", &ihdr);
-    chunk(&mut out, b"IDAT", &z);
-    chunk(&mut out, b"IEND", &[]);
-    out
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn png_is_well_formed() {
-        let p = png(16, &crate::icon::icon_rgba(16, true));
+        let p = crate::icon::png(16, &crate::icon::icon_rgba(16, true));
         assert_eq!(&p[..8], b"\x89PNG\r\n\x1a\n");
         assert_eq!(&p[12..16], b"IHDR");
         assert_eq!(u32::from_be_bytes(p[16..20].try_into().unwrap()), 16);
