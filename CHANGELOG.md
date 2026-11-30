@@ -2,6 +2,12 @@
 
 ## XaraNext 1.3.1
 
+- Windows: a setup program, `xara-1.3.1-setup.exe`, beside the zip. It
+  installs for the current user without an administrator prompt, into the
+  same folder as the zip's installer, with a Start menu entry, PATH (a
+  checkbox) and an optional desktop icon, and shows in Settings > Apps with
+  an uninstaller. It waits while the installed xara runs, and never touches
+  an existing xara.conf
 - `xara-app` has its own icon, an antenna, in Explorer, the Start menu and
   the taskbar; on the taskbar its wave lines show while the modem runs and
   go when it stops

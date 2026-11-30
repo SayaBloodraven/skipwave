@@ -71,7 +71,9 @@ a Start menu entry for the app, and creates
 `%APPDATA%\xara\xara.conf` from `dist\windows\xara.conf.example` if you
 have none. xara reads that file on every start.
 
-`scripts\package_windows.ps1` builds the same as a zip to hand out.
+`scripts\package_windows.ps1` builds the same as a zip to hand out, and, when
+Inno Setup 6 is installed (`winget install JRSoftware.InnoSetup`), as a setup
+program, `xara-VERSION-setup.exe` (from `dist\windows\xara.iss`).
 
 audio goes through WASAPI (`--audio wasapi`, the default). Windows converts
 xara's 48 kHz mono to whatever format each device runs at. devices are named

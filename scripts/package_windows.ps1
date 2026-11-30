@@ -6,7 +6,9 @@
 #   powershell -ExecutionPolicy Bypass -File scripts\package_windows.ps1
 #   (or scripts\package_windows.cmd from Command Prompt)
 #
-# Writes target\dist\xara-VERSION-windows-x64.zip and xara-VERSION-src.zip. The notices
+# Writes target\dist\xara-VERSION-windows-x64.zip and xara-VERSION-src.zip, and, when Inno
+# Setup 6 is installed (winget install JRSoftware.InnoSetup), the same programs as a setup
+# program, xara-VERSION-setup.exe (from dist\windows\xara.iss). The notices
 # come from dist\windows\THIRD-PARTY-NOTICES.txt; after changing dependencies, regenerate it:
 #   python scripts\third_party_notices.py > dist\windows\THIRD-PARTY-NOTICES.txt
 # The C runtime is linked in statically, so the programs run without the Visual C++
@@ -75,6 +77,26 @@ $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
 Write-Host ""
 Write-Host "wrote $zip"
 Write-Host "sha256 $hash"
+
+# The setup program, from the same files, when Inno Setup 6 is installed.
+$iscc = @(
+    (Join-Path $env:LOCALAPPDATA 'Programs\Inno Setup 6\ISCC.exe'),
+    (Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'),
+    (Join-Path $env:ProgramFiles 'Inno Setup 6\ISCC.exe')
+) | Where-Object { Test-Path $_ } | Select-Object -First 1
+if ($iscc) {
+    # The app's build script draws the icon; take the one from this build.
+    $icon = Get-ChildItem (Join-Path $root 'target\package-app\release\build') -Filter xara.ico -Recurse |
+        Sort-Object LastWriteTime -Descending | Select-Object -First 1
+    if (-not $icon) { throw "no xara.ico from the app's build" }
+    & $iscc /Q "/DVersion=$version" "/DStage=$stage" "/DIcon=$($icon.FullName)" "/DOutDir=$dist" (Join-Path $win 'xara.iss')
+    if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed" }
+    $setup = Join-Path $dist "xara-$version-setup.exe"
+    Write-Host "wrote $setup"
+    Write-Host "sha256 $((Get-FileHash $setup -Algorithm SHA256).Hash.ToLower())"
+} else {
+    Write-Warning "Inno Setup 6 is not installed: no setup program, only the zip"
+}
 
 # The source of what was built: the committed tree. Uncommitted changes are not in it.
 $src = Join-Path $dist "xara-$version-src.zip"
