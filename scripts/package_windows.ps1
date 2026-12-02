@@ -69,6 +69,7 @@ function Copy-Text($from, $to) {
     [IO.File]::WriteAllText($to, $text)
 }
 Copy-Text (Join-Path $win 'README-windows.txt') (Join-Path $stage 'README.txt')
+Copy-Text (Join-Path $win 'WHATS-NEW.txt') (Join-Path $stage 'WHATS-NEW.txt')
 Copy-Text (Join-Path $root 'LICENSE') (Join-Path $stage 'LICENSE.txt')
 if ($asio) {
     Copy-Text (Join-Path $win 'THIRD-PARTY-NOTICES-asio.txt') (Join-Path $stage 'THIRD-PARTY-NOTICES.txt')

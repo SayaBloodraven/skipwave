@@ -84,6 +84,7 @@ Source: "{#Stage}\skipwave-monitor.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Stage}\skipwave-keygen.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Stage}\README.txt"; DestDir: "{app}"; Flags: ignoreversion isreadme
 Source: "{#Stage}\Setup-Guide.pdf"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#Stage}\WHATS-NEW.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Stage}\LICENSE.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Stage}\THIRD-PARTY-NOTICES.txt"; DestDir: "{app}"; Flags: ignoreversion
 ; A build with ASIO is under GPLv3 (Steinberg's ASIO SDK).

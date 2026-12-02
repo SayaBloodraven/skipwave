@@ -1,0 +1,43 @@
+What's new in Skipwave 1.4.0
+============================
+
+Skipwave is a free modem that VarAC, Winlink Express and Pat use
+exactly as they use VARA.
+
+- New name: xara is now Skipwave. Installing it removes an old xara,
+  and your settings carry over the first time it runs. In VarAC, set
+  "VARA file path" to C:\Skipwave\skipwave-app.exe.
+
+- Winlink: 2300 and 2750 links to VARA Winlink gateways now connect.
+  Keep "PTT lead" at 0 ms when VarAC or Winlink Express keys the radio
+  over CAT, as VARA does. A longer lead stopped gateways answering.
+
+- The app shows it all: a waterfall, the S/N of each frame over the
+  last 5 minutes, the constellation, and a Monitor tab listing the
+  stations heard and their frames. The window remembers its size.
+
+- The RX meter reads on VARA's scale, with its colours: aim for the
+  green, about -20 dB.
+
+- Fewer repeats: a frame that decoded is no longer held back and
+  asked for again on a busy or weak frequency.
+
+- BUSY stays on through other stations' links, so VarAC does not
+  beacon or call into them.
+
+- No second VARA needed for VarAC's monitor: tick "Answer VarAC's
+  VARA monitor" and point VarAC's monitor path at
+  C:\Skipwave\skipwave-monitor.exe.
+
+- PTT by tone (Digirig Lite) is a tick box under Radio mode.
+
+- Unticking "High Speed" now always means unregistered.
+
+- Optional ASIO for lower delay with SDRs such as ZeusSDR through
+  VB-Audio Matrix.
+
+- A setup program installs to C:\Skipwave, as VARA goes to C:\VARA.
+
+Full details: CHANGELOG.md in the source.
+Skipwave is based on xara by x0rro and the NR5P fork, and is
+compatible with VARA by EA5HVK; it is not made or endorsed by him.

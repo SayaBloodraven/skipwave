@@ -14,7 +14,8 @@ GmbH.
 
 Setup-Guide.pdf walks through it all for VarAC users, step by step: a radio
 with its own USB sound card and CAT, or an SDR (such as a Hermes Lite 2) through
-virtual audio, the timing settings, and troubleshooting.
+virtual audio, the timing settings, and troubleshooting. WHATS-NEW.txt
+says what changed in this version.
 
 
 Credits
