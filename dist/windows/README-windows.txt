@@ -21,7 +21,8 @@ says what changed in this version.
 Credits
 -------
 
-Skipwave is based on xara by x0rro (copyright in LICENSE.txt), and brings in
+Skipwave is by N1AMD, written with the help of Claude, an AI model made by
+Anthropic. It is based on xara by x0rro (copyright in LICENSE.txt), and brings in
 work from the NR5P fork of xara: the Windows port, the desktop app, the
 built-in monitor and more. It is compatible with VARA by EA5HVK, and is not made
 or endorsed by him: VARA is his.

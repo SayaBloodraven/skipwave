@@ -39,5 +39,6 @@ exactly as they use VARA.
 - A setup program installs to C:\Skipwave, as VARA goes to C:\VARA.
 
 Full details: CHANGELOG.md in the source.
-Skipwave is based on xara by x0rro and the NR5P fork, and is
+Skipwave is by N1AMD, written with the help of Claude, an AI model
+made by Anthropic. It is based on xara by x0rro and the NR5P fork, and is
 compatible with VARA by EA5HVK; it is not made or endorsed by him.

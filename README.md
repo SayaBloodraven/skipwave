@@ -15,6 +15,8 @@ unchanged. the code's crates keep xara's names.
 
 ## credits
 
+ - Skipwave by N1AMD, written with the help of Claude, an AI model made by
+   Anthropic
  - xara by x0rro: the modem Skipwave is built on (MIT licence, see LICENSE)
  - the NR5P fork of xara: the Windows port, the desktop app, the built-in
    monitor, received text and more, credited entry by entry in CHANGELOG.md
@@ -339,5 +341,6 @@ build with `--no-default-features` and name the features you want, e.g.
 ## copyright
 
 copyright (c) 2026 x0rro
+copyright (c) 2026 N1AMD
 
 released under MIT license, see LICENSE
