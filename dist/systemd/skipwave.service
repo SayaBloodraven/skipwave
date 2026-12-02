@@ -1,14 +1,14 @@
 [Unit]
-Description=xara VARA-compatible modem
-Documentation=man:xara(1)
+Description=skipwave VARA-compatible modem
+Documentation=man:skipwave(1)
 After=pipewire-pulse.service pulseaudio.service
 StartLimitIntervalSec=10min
 StartLimitBurst=5
 
 [Service]
 Type=exec
-StateDirectory=xara
-ExecStart=/usr/bin/xara --config %E/xara/xara.conf
+StateDirectory=skipwave
+ExecStart=/usr/bin/skipwave --config %E/skipwave/skipwave.conf
 Restart=on-failure
 RestartSec=10s
 SuccessExitStatus=130

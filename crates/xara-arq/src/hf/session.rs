@@ -668,7 +668,12 @@ impl Session {
             State::HeaderSent | State::Sending => Some(match self.req_fmt {
                 Some(_) => self.carry.timing.reply_window(Fmt::F0),
                 None => {
-                    let f = self.fmt.min(self.carry.reply_fmt);
+                    // A header's reply comes in the format the header asked for.
+                    let f = if self.state == State::HeaderSent {
+                        self.header_reply_fmt()
+                    } else {
+                        self.fmt.min(self.carry.reply_fmt)
+                    };
                     let code = if self.tx.final_sent { BREAK } else { ACK_STAY };
                     self.carry.timing.ack_window(self.level) + lead_ticks(f, code) + codeword_ticks(f)
                 }
@@ -955,14 +960,24 @@ impl Session {
         self.send_header();
     }
 
+    /// The format the header asks the answerer to reply in. VARA's own header
+    /// at 2300 asks for F0 whatever it hears; a header from here asking a
+    /// gateway for F1 or F2 (as heard on the connect reply) was never
+    /// acknowledged, by W6IDS or any other Winlink gateway, while VARA's went
+    /// through.
+    fn header_reply_fmt(&self) -> Fmt {
+        if self.bw == Bandwidth::Hz500 { self.carry.reply_fmt } else { Fmt::F0 }
+    }
+
     fn send_header(&mut self) {
         let Some(HeaderTx { level: q, offer: n }) = self.header else { return };
+        let reply = self.header_reply_fmt();
         let h = Header {
             call: self.mycall.clone(),
             valid: true,
             registered: self.cfg.host.registered,
             comp: self.link.comp.bits(),
-            reply: self.carry.reply_fmt.bits(),
+            reply: reply.bits(),
             offer: n.get() as u8,
         };
         let fb = h.to_frame(self.bw.level(q).frame_bytes() as usize, queue_hint(self.bw, q, 0), self.carry.marker);

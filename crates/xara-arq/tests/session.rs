@@ -87,7 +87,7 @@ fn handshake(sim: &mut Sim) {
     assert_eq!(frames[0][7] & 0xfe, 0x80);
     let p = parse(&frames[0], term_marker(b"N0CALL")).unwrap();
     assert!(p.last);
-    assert_eq!(frames[0][frames[0].len() - 3], 0x82);
+    assert_eq!(frames[0][frames[0].len() - 3], 0x02); // F0 replies asked for, as VARA 4.9.x sent W6IDS
     assert_eq!(sim.s.state(), State::HeaderSent);
     sim.ctrl(49, 2);
     assert_eq!(sim.tx(), ctrl(n, 1));

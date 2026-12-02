@@ -202,7 +202,7 @@ fn find(devs: &[DeviceInfo], name: &str, input: bool) -> io::Result<DeviceInfo> 
     };
     match named[..] {
         [d] => Ok(d.clone()),
-        [] => Err(io::Error::other(format!("no {what} device named {name:?} (xara --list-devices lists them)"))),
+        [] => Err(io::Error::other(format!("no {what} device named {name:?} (skipwave --list-devices lists them)"))),
         _ => {
             let names: Vec<_> = named.iter().map(|d| format!("{:?}", d.name)).collect();
             Err(io::Error::other(format!("{what} name {name:?} is ambiguous: {}", names.join(", "))))
@@ -571,7 +571,7 @@ impl Audio for WasapiIo {
             say!("wasapi capture {:?}: overrun, dropped audio ({overruns} so far)", self.capture);
         }
         if self.gaps.due(gaps) {
-            say!("wasapi capture {:?}: Windows lost some audio before xara got it ({gaps} so far)", self.capture);
+            say!("wasapi capture {:?}: Windows lost some audio before skipwave got it ({gaps} so far)", self.capture);
         }
         if self.clipped.due(clipped) {
             say!(

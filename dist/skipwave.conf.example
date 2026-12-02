@@ -1,27 +1,27 @@
-# to run xara you must:
+# to run skipwave you must:
 #  - set a call sign
 #  - choose HF or FM
 #  - pick a sound config
 #  - set radio and ptt (if using radio)
 #  - (optional) configure web UI
 #
-# we recommend using a system or user service to run xara
+# we recommend using a system or user service to run skipwave
 #
 # system service
 #  - works well on a raspberry pi
 #  - use the ALSA sound config
-#  - save this file as /etc/xara/STATION.conf, readable by the xara user
+#  - save this file as /etc/skipwave/STATION.conf, readable by the skipwave user
 #
-#     systemctl enable --now xara@STATION
+#     systemctl enable --now skipwave@STATION
 #
 # user service
 #  - use this on your desktop
 #  - pipewire or pulse sound config
-#  - save this file as ~/.config/xara/xara.conf; xara run by hand reads it too
+#  - save this file as ~/.config/skipwave/skipwave.conf; skipwave run by hand reads it too
 #
-#     systemctl --user enable --now xara
+#     systemctl --user enable --now skipwave
 #
-# on macOS, use dist/launchd/xara.plist instead
+# on macOS, use dist/launchd/skipwave.plist instead
 
 ###
 # set your call
@@ -41,26 +41,26 @@
 # sound config (pick one)
 
 # ALSA
-# list devices: xara --list-devices --audio alsa
+# list devices: skipwave --list-devices --audio alsa
 #audio = alsa
 #capture = plughw:CARD=Device,DEV=0
 #playback = plughw:CARD=Device,DEV=0
 
 # pipewire/pulse
-# list devices: xara --list-devices --audio pulse
+# list devices: skipwave --list-devices --audio pulse
 #capture = alsa_input.usb-XXXX
 #playback = alsa_output.usb-XXXX
 
 # macOS (CoreAudio)
-# list devices: xara --list-devices
+# list devices: skipwave --list-devices
 #capture = USB Audio CODEC
 #playback = USB Audio CODEC
 
 # null sinks only, no radio (can't be used with radio or ptt)
-#capture = xara_rx.monitor
-#playback = xara_tx
+#capture = skipwave_rx.monitor
+#playback = skipwave_tx
 
-# TX audio queue in ms, raise it if xara logs playback underruns
+# TX audio queue in ms, raise it if skipwave logs playback underruns
 #tx-buffer-ms = 40
 
 ###
@@ -82,19 +82,19 @@
 # waveform keying (optional)
 
 # VARA HF 4.9.1 and VARA FM 4.4.1 use a new waveform once the clock reaches
-# 2027. xara does not ship the tables for it: they come from your own VARA
+# 2027. skipwave does not ship the tables for it: they come from your own VARA
 # installation. point at the install directory or at a copy of the files.
-# both can be set at once; xara uses the one for the mode it is started in.
+# both can be set at once; skipwave uses the one for the mode it is started in.
 
 # HF: Binary1.dat, Binary2.dat, Binary3.dat, Mod1.dat, Mod2.dat from VARA HF
-#hf-keying-dir = /etc/xara/keying-hf
+#hf-keying-dir = /etc/skipwave/keying-hf
 
 # FM: Binary1.dat, Binary2.dat from VARA FM
-#fm-keying-dir = /etc/xara/keying-fm
+#fm-keying-dir = /etc/skipwave/keying-fm
 
-# or a named keying made with: xara-keygen --name NAME --out DIR
-#hf-keying-dir = /etc/xara/NAME/hf_keying
-#fm-keying-dir = /etc/xara/NAME/fm_keying
+# or a named keying made with: skipwave-keygen --name NAME --out DIR
+#hf-keying-dir = /etc/skipwave/NAME/hf_keying
+#fm-keying-dir = /etc/skipwave/NAME/fm_keying
 
 # auto (default): old waveform until 2027, new from 2027. legacy or 2027 force it.
 #waveform = auto
@@ -102,8 +102,8 @@
 ###
 # web UI
 
-# xara logs http://...:8080/?token=... at startup, click it!
-# token is kept in /var/lib/xara/STATION/ui-token
+# skipwave logs http://...:8080/?token=... at startup, click it!
+# token is kept in /var/lib/skipwave/STATION/ui-token
 #ui-port = 8080
 #ui-addr = 0.0.0.0
 

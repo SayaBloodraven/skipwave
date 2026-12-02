@@ -4,13 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<title>xara monitor</title>
+<title>Skipwave monitor</title>
 <link rel="stylesheet" href="common.css">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <header>
-  <div class="brand">xara monitor <span id="mode" class="dim"></span></div>
+  <div class="brand">Skipwave monitor <span id="mode" class="dim"></span></div>
   <div id="calls" class="calls"></div>
   <div id="conn" class="conn">connecting</div>
 </header>
@@ -35,12 +35,12 @@
       <span id="behind" class="led behind">BEHIND</span>
       <span id="ended" class="led ended">INPUT ENDED</span>
     </div>
-    <div class="meter" id="rx">
+    <div class="meter vu" id="rx">
       <label>RX</label>
       <div class="bar"><div class="fill"></div><div class="hold"></div></div>
       <span class="val">-</span>
     </div>
-    <div class="scale"></div>
+    <div class="scale vu"></div>
   </section>
   <section class="card wf">
     <div class="card-head">

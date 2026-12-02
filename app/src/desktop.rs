@@ -1,11 +1,11 @@
 //! Linux desktop integration: the app's entry in the applications menu (with its icon,
 //! which Wayland desktops take from the entry matching the window's app id, not from the
-//! window), and "open xara when I log in" through the XDG autostart folder.
+//! window), and "open Skipwave when I log in" through the XDG autostart folder.
 
 use std::path::PathBuf;
 
 pub const AVAILABLE: bool = true;
-const APP_ID: &str = "xara-app";
+const APP_ID: &str = "skipwave-app";
 
 fn home() -> PathBuf {
     std::env::var_os("HOME").map_or_else(|| PathBuf::from("."), PathBuf::from)
@@ -23,8 +23,8 @@ fn config_home() -> PathBuf {
 fn entry(extra: &str) -> Option<String> {
     let exe = std::env::current_exe().ok()?;
     Some(format!(
-        "[Desktop Entry]\nType=Application\nName=xara\nGenericName=VARA-compatible modem\n\
-         Comment=The xara modem for VARA clients such as VarAC, Openslot and Winlink\n\
+        "[Desktop Entry]\nType=Application\nName=Skipwave\nGenericName=VARA-compatible modem\n\
+         Comment=The Skipwave modem for VARA clients such as VarAC, Openslot and Winlink\n\
          Keywords=ham;radio;VARA;modem;HF;FM;Winlink;VarAC;\nExec=\"{}\"{extra}\nIcon={APP_ID}\n\
          Terminal=false\nCategories=HamRadio;Network;\nStartupWMClass={APP_ID}\n",
         exe.display()
@@ -57,12 +57,12 @@ fn autostart_file() -> PathBuf {
     config_home().join("autostart").join(format!("{APP_ID}.desktop"))
 }
 
-/// Does xara open at login?
+/// Does Skipwave open at login?
 pub fn login_item() -> bool {
     autostart_file().exists()
 }
 
-/// Open xara at login (with the modem started, as the user set it up), or not.
+/// Open Skipwave at login (with the modem started, as the user set it up), or not.
 pub fn set_login_item(on: bool) {
     let f = autostart_file();
     if on {

@@ -1,5 +1,5 @@
 ---
-title: XARA-KEYGEN
+title: SKIPWAVE-KEYGEN
 section: 1
 header: User Commands
 date: 2026-11-10
@@ -7,19 +7,19 @@ date: 2026-11-10
 
 # NAME
 
-xara-keygen - make the table files for a named HF and FM keying
+skipwave-keygen - make the table files for a named HF and FM keying
 
 # SYNOPSIS
 
-**xara-keygen** **--name** *NAME* **--out** *DIR*
+**skipwave-keygen** **--name** *NAME* **--out** *DIR*
 
 # DESCRIPTION
 
-**xara-keygen** writes the table files for a named waveform keying, for HF
+**skipwave-keygen** writes the table files for a named waveform keying, for HF
 and for FM. Stations only hear each other if they load the same keying, so a
 group can share a channel and react only to its own members. Load the result
-in **xara**(1) with **--hf-keying-dir** *DIR*/hf_keying or
-**--fm-keying-dir** *DIR*/fm_keying, and in **xara-monitor**(1) with
+in **skipwave**(1) with **--hf-keying-dir** *DIR*/hf_keying or
+**--fm-keying-dir** *DIR*/fm_keying, and in **skipwave-monitor**(1) with
 **--hf-keying-dir** *DIR*/hf_keying.
 
 The name is the whole definition: the same name gives the same files on every
@@ -73,4 +73,4 @@ the name you use.
 
 # SEE ALSO
 
-**xara**(1), **xara-monitor**(1)
+**skipwave**(1), **skipwave-monitor**(1)

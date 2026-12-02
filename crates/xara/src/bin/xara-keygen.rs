@@ -6,10 +6,10 @@ use xara_phy::fm::Keying as FmKeying;
 use xara_phy::hf::Keying;
 
 const USAGE: Usage = Usage {
-    name: "xara-keygen",
-    synopsis: "usage: xara-keygen --name NAME --out DIR",
+    name: "skipwave-keygen",
+    synopsis: "usage: skipwave-keygen --name NAME --out DIR",
     tagline: "make the table files for a named HF and FM keying",
-    sections: &["xara-keygen"],
+    sections: &["skipwave-keygen"],
 };
 
 fn parse() -> Result<Option<(String, PathBuf)>, String> {
@@ -46,7 +46,7 @@ fn main() -> ExitCode {
         Ok(Some(a)) => a,
         Ok(None) => return ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("xara-keygen: {e}\n{}", USAGE.synopsis);
+            eprintln!("skipwave-keygen: {e}\n{}", USAGE.synopsis);
             return ExitCode::from(2);
         }
     };
@@ -67,7 +67,7 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         Err(e) => {
-            eprintln!("xara-keygen: {e}");
+            eprintln!("skipwave-keygen: {e}");
             ExitCode::FAILURE
         }
     }

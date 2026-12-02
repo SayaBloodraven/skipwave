@@ -1,7 +1,7 @@
-//! Closing with the program that started us. VarAC starts the program at its "VARA file path"
-//! and, when it quits, closes VARA itself, by name: that misses xara. So when another program
-//! (not Windows' own shell, as from the Start menu or a double-click) started the app, the app
-//! closes when that program does, as VARA would.
+//! Closing with the program that started us. VarAC starts the programs at its "VARA file path"
+//! and its monitor path and, when it quits, closes VARA itself, by name: that misses Skipwave.
+//! So when another program (not Windows' own shell, as from the Start menu or a double-click)
+//! started the app, or the monitor stand-in, it closes when that program does, as VARA would.
 
 use std::ffi::c_void;
 
@@ -53,28 +53,37 @@ unsafe extern "system" {
     fn GetProcessTimes(h: Handle, c: *mut FileTime, e: *mut FileTime, k: *mut FileTime, u: *mut FileTime) -> i32;
 }
 
-/// The process that started this one: its id and program name.
-fn parent() -> Option<(u32, String)> {
-    let me = unsafe { GetCurrentProcessId() };
+/// Every running process: its id, its parent's id and its program name.
+fn processes() -> Option<Vec<(u32, u32, String)>> {
     let snap = unsafe { CreateToolhelp32Snapshot(SNAPPROCESS, 0) };
     if snap == INVALID {
         return None;
     }
     let mut e: ProcessEntry = unsafe { std::mem::zeroed() };
     e.size = size_of::<ProcessEntry>() as u32;
-    let (mut parent, mut names) = (None, Vec::new());
+    let mut all = Vec::new();
     let mut ok = unsafe { Process32FirstW(snap, &mut e) } != 0;
     while ok {
         let n = e.exe.iter().position(|&c| c == 0).unwrap_or(e.exe.len());
-        names.push((e.pid, String::from_utf16_lossy(&e.exe[..n])));
-        if e.pid == me {
-            parent = Some(e.parent);
-        }
+        all.push((e.pid, e.parent, String::from_utf16_lossy(&e.exe[..n])));
         ok = unsafe { Process32NextW(snap, &mut e) } != 0;
     }
     unsafe { CloseHandle(snap) };
-    let parent = parent?;
-    names.into_iter().find(|(pid, _)| *pid == parent)
+    Some(all)
+}
+
+/// The process that started this one: its id and program name.
+fn parent() -> Option<(u32, String)> {
+    let me = unsafe { GetCurrentProcessId() };
+    let all = processes()?;
+    let parent = all.iter().find(|p| p.0 == me)?.1;
+    all.into_iter().find(|p| p.0 == parent).map(|p| (p.0, p.2))
+}
+
+/// Whether a program by one of these names (say "skipwave-app.exe") is running; None when the
+/// processes cannot be listed.
+pub fn running(names: &[&str]) -> Option<bool> {
+    Some(processes()?.iter().any(|p| names.iter().any(|n| p.2.eq_ignore_ascii_case(n))))
 }
 
 fn created(h: Handle) -> Option<u64> {

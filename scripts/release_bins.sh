@@ -9,7 +9,7 @@ target=$1
 root=$(cd "$(dirname "$0")/.." && pwd)
 out=$(mkdir -p "${2:-$root/target/dist}" && cd "${2:-$root/target/dist}" && pwd)
 ver=$(sed -n 's/^version = "\(.*\)"$/\1/p;T;q' "$root/Cargo.toml")
-name=xara-$ver-$target
+name=skipwave-$ver-$target
 mtime=$(git -C "$root" log -1 --format=%ct)
 case $target in
 aarch64-unknown-linux-gnu) cc=aarch64-linux-gnu ;;
@@ -28,15 +28,15 @@ if [ -n "$registered" ]; then
     trap 'rm -rf "$dir"' EXIT
     CARGO_TARGET_DIR=$dir cargo build --manifest-path "$root/Cargo.toml" --locked --release \
         --target "$target" -p xara --features registered >&2
-    (cd "$dir/$target/release" && sha256sum xara) | sed "s|  xara\$|  registered/$name/xara|"
+    (cd "$dir/$target/release" && sha256sum skipwave) | sed "s|  skipwave\$|  registered/$name/skipwave|"
     exit
 fi
 cargo build --manifest-path "$root/Cargo.toml" --locked --release --target "$target" -p xara
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
 mkdir "$stage/$name"
-cp "$root/target/$target/release/xara" "$root/target/$target/release/xara-monitor" \
-    "$root/target/$target/release/xara-keygen" \
+cp "$root/target/$target/release/skipwave" "$root/target/$target/release/skipwave-monitor" \
+    "$root/target/$target/release/skipwave-keygen" \
     "$root/LICENSE" "$root/README.md" "$stage/$name/"
 cp -r "$root/dist" "$stage/$name/"
 tar -C "$stage" --sort=name --owner=0 --group=0 --numeric-owner \

@@ -25,10 +25,10 @@ const QUEUE: usize = 1200;
 const CAPTURE_BATCH: usize = 4800;
 
 const USAGE: Usage = Usage {
-    name: "xara-monitor",
-    synopsis: "usage: xara-monitor (--wav FILE | --stdin RATE | --capture SOURCE) [options]",
+    name: "skipwave-monitor",
+    synopsis: "usage: skipwave-monitor (--wav FILE | --stdin RATE | --capture SOURCE) [options]",
     tagline: "a passive VARA HF traffic monitor",
-    sections: &["xara-monitor"],
+    sections: &["skipwave-monitor"],
 };
 
 enum Input {
@@ -270,7 +270,7 @@ fn run(a: Args, stop: &Arc<AtomicBool>) -> std::io::Result<()> {
     xara::log::line(
         true,
         format_args!(
-            "xara-monitor {}: {} Hz, {} configured calls, {} names, blind {}",
+            "skipwave-monitor {}: {} Hz, {} configured calls, {} names, blind {}",
             env!("CARGO_PKG_VERSION"),
             a.bw.hz(),
             a.mon.calls.len(),
@@ -344,8 +344,53 @@ fn run(a: Args, stop: &Arc<AtomicBool>) -> std::io::Result<()> {
     Ok(())
 }
 
+/// Started by VarAC as its "VARA monitor", with no arguments: the main Skipwave answers
+/// VarAC's monitor port itself (--vara-monitor-port, the app's "Answer VarAC's monitor"), so
+/// this only has to be running, as VarAC expects of a monitor, until VarAC quits.
+#[cfg(windows)]
+fn stand_in() -> Option<ExitCode> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let main_gone = tx.clone();
+    let by = xara::parent::watch(move || {
+        let _ = tx.send(());
+    })?;
+    say!(
+        "started by {by} as its VARA monitor: the main Skipwave answers its monitor port; \
+         closing when {by} or the main Skipwave does"
+    );
+    // VarAC's "Disconnect modem" closes the main modem and leaves its monitor running (VARA's
+    // own monitor goes when VARA does). VarAC starts the two at once, the monitor first: so
+    // once the main Skipwave has been seen, close when it has been gone for a moment.
+    std::thread::spawn(move || {
+        const MAIN: [&str; 2] = ["skipwave-app.exe", "skipwave.exe"];
+        let (mut seen, mut gone_for) = (false, 0);
+        loop {
+            std::thread::sleep(std::time::Duration::from_millis(500));
+            match xara::parent::running(&MAIN) {
+                Some(true) => (seen, gone_for) = (true, 0),
+                Some(false) if seen => {
+                    gone_for += 1;
+                    if gone_for >= 4 {
+                        let _ = main_gone.send(());
+                        return;
+                    }
+                }
+                _ => {}
+            }
+        }
+    });
+    let _ = rx.recv();
+    Some(ExitCode::SUCCESS)
+}
+
 fn main() -> ExitCode {
-    xara::log::init("xara-monitor", false);
+    xara::log::init("skipwave-monitor", false);
+    #[cfg(windows)]
+    if std::env::args().len() == 1 {
+        if let Some(c) = stand_in() {
+            return c;
+        }
+    }
     let a = match cli::args(parse(), &USAGE) {
         Ok(a) => a,
         Err(c) => return c,

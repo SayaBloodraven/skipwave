@@ -134,6 +134,32 @@ fn a_beacon_is_reported_once_as_a_broadcast() {
     assert!(late.len() == 3 && late.iter().all(|&d| d < 2.0), "shown after {late:?} s");
 }
 
+/// A beacon goes out at 500 Hz whichever decoder draws it: the 2300 Hz decoder's broadcast
+/// receiver reads 500 Hz beacons too, and the constellation box once labelled such a beacon
+/// "2300".
+#[test]
+fn a_beacon_drawn_by_the_2300_hz_decoder_is_labelled_500() {
+    use xara::monitor::Monitor;
+    use xara_arq::kiss::Command;
+    common::keying_from_env();
+    let cfg = |call: &str, seed| Config { seed, ..Config::new(Bandwidth::Hz500, call) };
+    let st = [Station::new(cfg("N0CALL", 3), Options::default()), Station::new(cfg("N1CALL", 5), Options::default())];
+    let mut link = air::Air::pair(st, [2400; 2], 0.002, |_| false);
+    let mut mon = Monitor::new(Bandwidth::Hz2300, &MonitorOpts::default());
+    assert!(link.st[0].kiss(Command::Generic, b"20CFM08TEK4DND      ".to_vec()));
+    let end = link.secs() + 20.0;
+    while link.secs() < end && mon.seen.is_none() {
+        link.step();
+        let (w, rng, noise) = (&link.wire, &mut link.rng, link.noise);
+        let tail = |i: usize| w[i].range(w[i].len() - BLOCK..);
+        let heard: Vec<f64> = tail(0).zip(tail(1)).map(|(a, b)| a + b + noise * rng.gauss()).collect();
+        mon.feed(&heard);
+        while mon.pop().is_some() {}
+    }
+    let seen = mon.seen.take().expect("the 2300 Hz decoder draws the beacon");
+    assert_eq!(seen.bw, Some(Bandwidth::Hz500), "a beacon is a 500 Hz signal");
+}
+
 /// A 2300 Hz beacon is read by the 2300 Hz decoder's broadcast receiver; the 500 Hz decoder,
 /// which cannot read it as a broadcast, must not take it for a 500 Hz link either (the
 /// "500 CALLER c31 CONNECT caller -> #CD809D" and DATA lines seen on the air).

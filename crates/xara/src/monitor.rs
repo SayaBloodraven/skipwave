@@ -1,3 +1,4 @@
+pub mod known;
 pub mod live;
 pub mod record;
 pub mod ui;
@@ -110,7 +111,11 @@ struct Link {
     answerer: Option<u32>,
     caller: Option<String>,
     comp: Compression,
+    /// The earliest and latest times of the link's own frames, in seconds. The decoders hand
+    /// over frames a little out of order (a blind control frame after a later data frame),
+    /// so a link is timed from its earliest frame to its latest, never backwards.
     start: f64,
+    last: f64,
     bytes: [usize; 3],
     files: [FilesReader; 3],
     last_frame: [Vec<u8>; 3],
@@ -143,6 +148,19 @@ pub struct MonitorOpts {
     pub key_idle: f64,
     pub dump: bool,
     pub verbose: bool,
+}
+
+impl Link {
+    /// Notes a frame of the link at `t` seconds.
+    fn saw(&mut self, t: f64) {
+        self.start = self.start.min(t);
+        self.last = self.last.max(t);
+    }
+
+    /// How long the link ran, ending at `end` seconds or its latest frame if that was later.
+    fn secs(&self, end: f64) -> f64 {
+        (end.max(self.last) - self.start).max(0.0)
+    }
 }
 
 impl Default for MonitorOpts {
@@ -207,6 +225,9 @@ pub struct Seen {
     pub call: Option<String>,
     /// Its S/N in dB, as the monitor's lines show it.
     pub sn: f64,
+    /// The signal's own bandwidth when it differs from the decoder's: a broadcast (beacon,
+    /// CQ, KISS) is always sent at 500 Hz, and the 2300 Hz decoder draws them too.
+    pub bw: Option<Bandwidth>,
 }
 
 impl Seen {
@@ -219,6 +240,7 @@ impl Seen {
             points: got.iter().flat_map(|f| f.frame.points.iter().copied()).collect(),
             call: None,
             sn: crate::station::frames_sn(&got),
+            bw: None,
         })
     }
 }
@@ -839,7 +861,9 @@ impl Monitor {
             {
                 self.end_link(t3, "new connect");
             }
-            let l = self.link.get_or_insert_with(|| Link { start: t3 as f64 / FS3, ..Link::default() });
+            let t = t3 as f64 / FS3;
+            let l = self.link.get_or_insert_with(|| Link { start: t, last: t, ..Link::default() });
+            l.saw(t);
             l.answerer.get_or_insert(a);
         }
         if QRT_ANY.contains(&d.code) && self.link.is_some() {
@@ -853,7 +877,7 @@ impl Monitor {
             caller: l.caller.clone().unwrap_or_else(|| "?".into()),
             answerer: l.answerer.map_or("?".into(), |a| self.name(Key::Answerer(a))),
             why: why.into(),
-            secs: t3 as f64 / FS3 - l.start,
+            secs: l.secs(t3 as f64 / FS3),
             bytes: l.bytes,
         };
         self.emit(t3, rec);
@@ -905,12 +929,18 @@ impl Monitor {
         };
         if let Some(Header { call, flags: fl, start }) = header(b) {
             let comp = Compression::from_flags(fl);
-            let link = self.link.get_or_insert_with(|| Link { start: t3 as f64 / FS3, ..Link::default() });
+            let t = t3 as f64 / FS3;
+            let link = self.link.get_or_insert_with(|| Link { start: t, last: t, ..Link::default() });
+            link.saw(t);
             link.caller = Some(call.clone());
             link.comp = comp;
             let answerer = link.answerer.map_or("?".into(), |a| self.name(Key::Answerer(a)));
             let marker_ok = marker == term_marker(call.as_bytes()) || full;
             self.emit(t3, Record::Header { call, answerer, flags: fl, start, marker_ok });
+            if self.dump {
+                let hex: String = b.iter().map(|x| format!("{x:02x}")).collect();
+                eprintln!("header bytes ({n}): {hex}");
+            }
             return;
         }
         let i = dir(sender);
@@ -969,7 +999,8 @@ impl Monitor {
                 }
             }
             Event::Tx(t) => {
-                self.seen = Seen::of(&t).or(self.seen.take());
+                let seen = Seen::of(&t).map(|s| Seen { bw: Some(kiss::BW), ..s });
+                self.seen = seen.or(self.seen.take());
                 for f in t.frames.iter().filter(|f| f.frame.ok && !f.missing) {
                     self.bc_frames.push_back((t.t_end, f.frame.bytes.clone()));
                     let sn = f.frame.snr_avg_db.unwrap_or(f.frame.snr_db);
@@ -999,5 +1030,24 @@ impl Monitor {
                 _ => {}
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Link;
+
+    /// Frames handed over out of order never give a link a negative length (a link once
+    /// "ended (new connect) after -10.0 s").
+    #[test]
+    fn a_link_is_timed_from_its_earliest_frame_to_its_latest() {
+        let mut l = Link { start: 100.0, last: 100.0, ..Link::default() };
+        l.saw(90.0);
+        l.saw(105.0);
+        assert_eq!((l.start, l.last), (90.0, 105.0));
+        assert_eq!(l.secs(110.0), 20.0);
+        assert_eq!(l.secs(95.0), 15.0, "an end reported before the latest frame");
+        let one = Link { start: 100.0, last: 100.0, ..Link::default() };
+        assert_eq!(one.secs(90.0), 0.0);
     }
 }

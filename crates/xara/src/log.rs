@@ -51,7 +51,7 @@ pub fn line(console: bool, args: fmt::Arguments) {
 }
 
 fn name() -> &'static str {
-    NAME.get().copied().unwrap_or("xara")
+    NAME.get().copied().unwrap_or("skipwave")
 }
 
 pub fn write(info: bool, args: fmt::Arguments) {

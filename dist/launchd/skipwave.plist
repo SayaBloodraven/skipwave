@@ -1,24 +1,24 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!--
-  launchd agent for xara on macOS. replace YOU with your login name and check
-  the xara path. settings come from ~/.config/xara/xara.conf. the log is
-  ~/Library/Logs/xara.log; if xara won't start, look in xara.err there. stop
+  launchd agent for Skipwave on macOS. replace YOU with your login name and check
+  the skipwave path. settings come from ~/.config/skipwave/skipwave.conf. the log is
+  ~/Library/Logs/skipwave.log; if skipwave won't start, look in skipwave.err there. stop
   the agent with launchctl bootout.
 -->
 <plist version="1.0">
 <dict>
 	<key>Label</key>
-	<string>io.github.x0rro.xara</string>
+	<string>skipwave</string>
 	<key>ProgramArguments</key>
 	<array>
-		<string>/Users/YOU/.cargo/bin/xara</string>
+		<string>/Users/YOU/.cargo/bin/skipwave</string>
 		<string>--config</string>
-		<string>/Users/YOU/.config/xara/xara.conf</string>
+		<string>/Users/YOU/.config/skipwave/skipwave.conf</string>
 		<string>--state-dir</string>
-		<string>/Users/YOU/Library/Application Support/xara</string>
+		<string>/Users/YOU/Library/Application Support/skipwave</string>
 		<string>--log</string>
-		<string>/Users/YOU/Library/Logs/xara.log</string>
+		<string>/Users/YOU/Library/Logs/skipwave.log</string>
 		<string>--quiet</string>
 	</array>
 	<key>RunAtLoad</key>
@@ -35,6 +35,6 @@
 	<key>ProcessType</key>
 	<string>Interactive</string>
 	<key>StandardErrorPath</key>
-	<string>/Users/YOU/Library/Logs/xara.err</string>
+	<string>/Users/YOU/Library/Logs/skipwave.err</string>
 </dict>
 </plist>

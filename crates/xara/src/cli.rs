@@ -28,7 +28,7 @@ pub fn is_meta(k: &str) -> bool {
 // The workspace README itself: crates/xara/README.md is a symlink to it, which a Windows
 // checkout turns into a text file holding only the link target.
 const README: &str = include_str!("../../../README.md");
-const FOOTER: &str = "XaraNext, based on xara\ncopyright (c) 2026 x0rro\nreleased under MIT license, see LICENSE\n";
+const FOOTER: &str = "Skipwave, based on xara by x0rro and the NR5P fork\ncopyright (c) 2026 x0rro\nreleased under MIT license, see LICENSE\n";
 
 pub struct Usage {
     pub name: &'static str,

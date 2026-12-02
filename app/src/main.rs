@@ -1,4 +1,4 @@
-//! xara with a window, for Linux and Windows: the modem (crates/xara, through xara-ffi), its
+//! Skipwave with a window, for Linux and Windows: the modem (crates/xara, through xara-ffi), its
 //! settings, live status, received text and log. After the NR5P fork's Linux app.
 //!
 //! Tabs: Modem (live status, settings, start/stop), Web UI, Received and Log. Closing the
@@ -10,8 +10,6 @@
 #[cfg(target_os = "linux")]
 mod desktop;
 mod icon;
-#[cfg(windows)]
-mod parent;
 mod settings;
 mod status;
 
@@ -88,7 +86,7 @@ impl Modem {
     }
 
     fn last_error(&self) -> String {
-        self.log.iter().rev().find_map(|l| l.strip_prefix("xara: ")).unwrap_or("see Log").to_string()
+        self.log.iter().rev().find_map(|l| l.strip_prefix("skipwave: ")).unwrap_or("see Log").to_string()
     }
 
     /// Takes in the modem's log and received text, and notices it stopping on its own.
@@ -194,6 +192,13 @@ struct App {
     /// The outputs xara plays into without radio mode: virtual devices (a PipeWire null sink,
     /// a virtual cable), never a sound card that could reach a transmitter.
     virtual_outs: Vec<String>,
+    /// The ASIO devices (drivers), when this build has ASIO, and those usable without radio
+    /// mode (VB-Audio's virtual ones).
+    asio_devices: Vec<(String, String)>,
+    asio_virtual: Vec<String>,
+    /// The TX drive slider's value while it is held, and the last value sent to the modem.
+    drive_held: std::cell::Cell<Option<f32>>,
+    drive_sent: std::cell::Cell<Option<f32>>,
     serial_ports: Vec<String>,
     hidraw: Vec<String>,
     login_item: bool,
@@ -221,6 +226,10 @@ impl App {
             inputs: Vec::new(),
             outputs: Vec::new(),
             virtual_outs: Vec::new(),
+            asio_devices: Vec::new(),
+            asio_virtual: Vec::new(),
+            drive_held: std::cell::Cell::new(None),
+            drive_sent: std::cell::Cell::new(None),
             serial_ports: Vec::new(),
             hidraw: Vec::new(),
             login_item: desktop::login_item(),
@@ -241,11 +250,11 @@ impl App {
         #[cfg(windows)]
         let starter = {
             let (ctx, modem) = (cc.egui_ctx.clone(), app.modem.clone());
-            let watched = parent::watch(move || close(&ctx, &modem));
+            let watched = xara::parent::watch(move || close(&ctx, &modem));
             xara_ffi::set_kiss_follows_host(watched.is_some());
             if let Some(name) = &watched {
                 lock(&app.modem).log.push_back(format!(
-                    "xara-app: started by {name}; closes when it does, or when it disconnects from the modem"
+                    "skipwave-app: started by {name}; closes when it does, or when it disconnects from the modem"
                 ));
             }
             watched
@@ -286,7 +295,7 @@ impl App {
                     }
                     let gone = follow.as_mut().is_some_and(|f| f.let_go(running, xara_ffi::host_connections()));
                     if let Some(f) = follow.take_if(|_| gone) {
-                        m.log.push_back(format!("xara-app: {} disconnected from the modem; closing", f.name));
+                        m.log.push_back(format!("skipwave-app: {} disconnected from the modem; closing", f.name));
                         drop(m);
                         close(&ctx, &modem);
                     } else {
@@ -323,6 +332,17 @@ impl App {
                     .collect();
             }
             Err(e) => lock(&self.modem).status = format!("Can't list audio devices: {e}"),
+        }
+        if settings::asio_built() {
+            let asio = xara::audio::Backend::Asio;
+            // Names only, read from the registry: no driver is loaded to list them.
+            self.asio_devices = xara::audio::list(asio).map(|l| l.0).unwrap_or_default();
+            self.asio_virtual = self
+                .asio_devices
+                .iter()
+                .filter(|(n, _)| xara::audio::check_playback(asio, n, false).is_ok())
+                .map(|(n, _)| n.clone())
+                .collect();
         }
         self.serial_ports = serial_ports();
         self.hidraw = hid_devices();
@@ -433,6 +453,30 @@ impl App {
                 });
 
                 section(ui, "Audio and radio", |ui| {
+                    if settings::asio_built() {
+                        ui.checkbox(&mut s.asio, "Use ASIO: low delay, one ASIO device for both directions");
+                    }
+                    if s.uses_asio() {
+                        egui::Grid::new("asio").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
+                            ui.label("ASIO device");
+                            let devs: Vec<_> = self
+                                .asio_devices
+                                .iter()
+                                .filter(|(n, _)| s.radio || self.asio_virtual.contains(n))
+                                .cloned()
+                                .collect();
+                            let none = if devs.is_empty() { "No ASIO devices found" } else { "Choose…" };
+                            device_combo(ui, "asio_dev", &mut s.asio_device, &devs, none);
+                            ui.end_row();
+                        });
+                        note(
+                            ui,
+                            "Skipwave uses channel 1 for both receive and transmit, at 48 kHz. Most ASIO drivers serve one \
+                             program at a time: pick a device your SDR program is not using (with VB-Audio Matrix, a second \
+                             VASIO device routed to the SDR's). PTT by tone needs the usual Windows audio.",
+                        );
+                    }
+                    if !s.uses_asio() {
                     egui::Grid::new("audio").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
                         ui.label("Audio in");
                         let mut ins = Vec::new();
@@ -448,6 +492,7 @@ impl App {
                         device_combo(ui, "out", &mut s.playback, &outs, if outs.is_empty() { empty } else { "Choose…" });
                         ui.end_row();
                     });
+                    }
                     if ui.checkbox(&mut s.radio, "Radio mode: transmit through a real radio").changed() {
                         let outs = self.offered_outputs(s.radio);
                         if !outs.iter().any(|(n, _)| *n == s.playback) {
@@ -505,7 +550,7 @@ impl App {
                     });
                     note(
                         ui,
-                        "Delay in the audio path that xara does not add itself: SDR software and its virtual audio, \
+                        "Delay in the audio path that Skipwave does not add itself: SDR software and its virtual audio, \
                          or network audio. Leave at 0 for a radio on a USB interface.",
                     );
                     if ui.button("Refresh devices").clicked() {
@@ -514,7 +559,7 @@ impl App {
                     note(
                         ui,
                         if s.radio {
-                            "xara keys the radio and transmits into the chosen output. Pick your radio's USB audio interface."
+                            "Skipwave keys the radio and transmits into the chosen output. Pick your radio's USB audio interface."
                         } else {
                             VIRTUAL_NOTE
                         },
@@ -539,7 +584,7 @@ impl App {
                         ui,
                         &format!(
                             "{} Recording saves what the modem hears and sends (about 3 MB a minute); the debug log keeps \
-                             every line xara logs, with the time. Both go to {}.",
+                             every line Skipwave logs, with the time. Both go to {}.",
                             if hf {
                                 "The Received tab always shows your own links. With this on it also decodes VARA HF traffic \
                                  between other stations at 500 and 2300 Hz, like VARA's monitor; the web UI shows them in its \
@@ -568,12 +613,22 @@ impl App {
                         ui.end_row();
                     });
                     note(ui, &clients_note(&s));
+                    if s.is_hf() {
+                        ui.horizontal(|ui| {
+                            ui.checkbox(&mut s.vara_monitor, "Answer VarAC's VARA monitor on port");
+                            ui.add_enabled(s.vara_monitor, egui::DragValue::new(&mut s.vara_monitor_port).range(1024..=65000));
+                        });
+                        note(
+                            ui,
+                            "VarAC's monitor gets BUSY and every VARA frame heard from this modem, so no second VARA is needed. \n                             In VarAC, set the VARA monitor path to skipwave-monitor.exe (beside this app): started by VarAC, it \n                             only waits until VarAC quits. Close any VARA monitor that is still running.",
+                        );
+                    }
                 });
             });
 
             section(ui, "App", |ui| {
-                ui.checkbox(&mut s.auto_start, "Start the modem when xara opens");
-                if desktop::AVAILABLE && ui.checkbox(&mut self.login_item, "Open xara when I log in").changed() {
+                ui.checkbox(&mut s.auto_start, "Start the modem when Skipwave opens");
+                if desktop::AVAILABLE && ui.checkbox(&mut self.login_item, "Open Skipwave when I log in").changed() {
                     desktop::set_login_item(self.login_item);
                     self.login_item = desktop::login_item();
                 }
@@ -583,7 +638,12 @@ impl App {
                         ui.ctx().copy_text(s.command_line());
                     }
                 });
-                ui.label(format!("Version: xara {}", xara_ffi_version()));
+                ui.label(format!("Version: Skipwave {}", xara_ffi_version()));
+                note(
+                    ui,
+                    "Skipwave is based on xara by x0rro, with work from the NR5P fork. It is compatible with \
+                     VARA by EA5HVK, and not made or endorsed by him.",
+                );
             });
         });
 
@@ -641,7 +701,7 @@ impl App {
             stat(ui, "Buffer", format!("{} bytes", st.buffer));
             ui.end_row();
         });
-        meter(ui, "RX", st.rx_rms);
+        rx_meter(ui, st.rx_rms);
         meter(ui, "TX", st.tx_rms);
         // Tune: a steady carrier to set the radio's ALC, with the TX drive live
         ui.add_space(4.0);
@@ -660,9 +720,19 @@ impl App {
             }
             ui.label("TX drive");
             let mut s = self.settings.lock().unwrap_or_else(PoisonError::into_inner);
-            let mut db = st.drive.map_or(s.drive_db, |d| d as f32);
-            if ui.add(egui::Slider::new(&mut db, -30.0..=0.0).step_by(1.0).suffix(" dB")).changed() {
+            // While the slider is held, follow it, not the modem's status (a moment behind);
+            // send only a new value, and save it when the slider is let go.
+            let mut db = match self.drive_held.get() {
+                Some(v) => v,
+                None => st.drive.map_or(s.drive_db, |d| d as f32),
+            };
+            let r = ui.add(egui::Slider::new(&mut db, -30.0..=0.0).step_by(1.0).suffix(" dB"));
+            if r.changed() && self.drive_sent.get() != Some(db) {
                 xara_ffi::set_drive(f64::from(db));
+                self.drive_sent.set(Some(db));
+            }
+            self.drive_held.set((r.dragged() || r.has_focus()).then_some(db));
+            if (r.drag_stopped() || (r.changed() && !r.dragged())) && s.drive_db != db {
                 // (kept for the next start too)
                 s.drive_db = db;
                 let _ = s.save();
@@ -687,7 +757,7 @@ impl App {
         ui.vertical_centered(|ui| {
             ui.add_space(60.0);
             if running {
-                ui.heading("xara's web UI");
+                ui.heading("The web UI");
                 ui.label("The waterfall, levels and status open in your browser.");
                 ui.add_space(10.0);
                 if ui.button(RichText::new("Open in browser").size(16.0)).clicked() {
@@ -758,6 +828,71 @@ fn stat(ui: &mut egui::Ui, caption: &str, value: String) {
     });
 }
 
+/// VARA's VU meter reads receive audio about 17.3 dB above its RMS level in dBFS (measured side by
+/// side with VARA HF 4.9.3), yellow below -34.5, green to -4.5, red above (where its label flickers between colours). The RX meter uses its scale
+/// and zones, so a level set by either modem reads the same in the other (as the web UI's does).
+const VU_OFFSET_DB: f64 = 17.3;
+const VU_MIN: f64 = -50.0;
+const VU_MAX: f64 = 10.0;
+const VU_LOW: f64 = -34.5;
+const VU_HIGH: f64 = -4.5;
+
+/// What VARA's VU meter would read for a receive level, and what to make of it.
+fn vu_reading(rms_dbfs: f64) -> Option<(f64, &'static str)> {
+    if rms_dbfs <= -119.0 {
+        return None;
+    }
+    let vu = rms_dbfs + VU_OFFSET_DB;
+    let verdict = if vu > VU_HIGH {
+        "too hot"
+    } else if vu < VU_LOW {
+        "low"
+    } else {
+        "good"
+    };
+    Some((vu, verdict))
+}
+
+/// The receive level on VARA's scale, with its zones.
+fn rx_meter(ui: &mut egui::Ui, rms_dbfs: f64) {
+    ui.horizontal(|ui| {
+        ui.label(RichText::new("RX").monospace());
+        let width = ui.available_width().min(420.0);
+        let (rect, resp) = ui.allocate_exact_size(egui::vec2(width, 18.0), egui::Sense::hover());
+        let x = |vu: f64| rect.left() + rect.width() * ((vu - VU_MIN) / (VU_MAX - VU_MIN)).clamp(0.0, 1.0) as f32;
+        let band = |from: f64, to: f64| egui::Rect::from_x_y_ranges(x(from)..=x(to), rect.y_range());
+        let (yellow, green, red) =
+            (Color32::from_rgb(200, 160, 40), Color32::from_rgb(60, 160, 90), Color32::from_rgb(210, 60, 60));
+        let p = ui.painter();
+        p.rect_filled(rect, 3.0, ui.visuals().extreme_bg_color);
+        // The zones, faint, so the target shows even with no signal.
+        for (from, to, c) in [(VU_MIN, VU_LOW, yellow), (VU_LOW, VU_HIGH, green), (VU_HIGH, VU_MAX, red)] {
+            p.rect_filled(band(from, to), 0.0, c.gamma_multiply(0.25));
+        }
+        let reading = vu_reading(rms_dbfs);
+        if let Some((vu, _)) = reading {
+            for (from, to, c) in [(VU_MIN, VU_LOW, yellow), (VU_LOW, VU_HIGH, green), (VU_HIGH, VU_MAX, red)] {
+                if vu > from {
+                    p.rect_filled(band(from, vu.min(to)).shrink2(egui::vec2(0.0, 3.0)), 0.0, c);
+                }
+            }
+        }
+        let text =
+            reading.map_or_else(|| "–".to_string(), |(vu, verdict)| format!("{vu:+.0} dB on VARA's scale · {verdict}"));
+        p.text(
+            rect.center(),
+            egui::Align2::CENTER_CENTER,
+            text,
+            egui::FontId::monospace(12.0),
+            ui.visuals().strong_text_color(),
+        );
+        resp.on_hover_text(format!(
+            "The receive level as VARA's VU meter shows it ({rms_dbfs:.1} dBFS + 17.3). Aim for the green, about -20; \
+             red is too hot (turn the radio's or SDR's audio down), yellow too low."
+        ));
+    });
+}
+
 /// An audio level bar, -60…0 dBFS.
 fn meter(ui: &mut egui::Ui, label: &str, dbfs: f64) {
     ui.horizontal(|ui| {
@@ -811,7 +946,7 @@ fn clients_note(s: &Settings) -> String {
     if !s.lan {
         return format!(
             "VarAC, Openslot, Winlink Express and other VARA clients on this PC connect to 127.0.0.1:{} (data {}). \
-             Other programs can start the modem with: xara-app --start",
+             Other programs can start the modem with: skipwave-app --start",
             s.port,
             s.port + 1
         );
@@ -868,16 +1003,16 @@ const VIRTUAL_NONE: &str = "No virtual device (make a PipeWire null sink)";
 #[cfg(windows)]
 const VIRTUAL_NONE: &str = "No virtual cable (install VB-Audio Cable or VB-Matrix)";
 #[cfg(not(windows))]
-const VIRTUAL_NOTE: &str = "Without radio mode xara only plays into a virtual device (a PipeWire null sink, e.g. \
-     pactl load-module module-null-sink sink_name=xara_out), so nothing reaches a transmitter.";
+const VIRTUAL_NOTE: &str = "Without radio mode Skipwave only plays into a virtual device (a PipeWire null sink, e.g. \
+     pactl load-module module-null-sink sink_name=skipwave_out), so nothing reaches a transmitter.";
 #[cfg(windows)]
-const VIRTUAL_NOTE: &str = "Without radio mode xara only plays into a virtual cable (VB-Audio Cable, VB-Matrix), \
+const VIRTUAL_NOTE: &str = "Without radio mode Skipwave only plays into a virtual cable (VB-Audio Cable, VB-Matrix), \
      so nothing reaches a transmitter. With SDR software (Lyra, Thetis, SDR Console) turn on radio mode and pick \
      the virtual cable the SDR program listens to.";
 #[cfg(not(windows))]
 const FIREWALL: &str = "A firewall (ufw, firewalld) may need the ports opened.";
 #[cfg(windows)]
-const FIREWALL: &str = "Windows Firewall may ask to let xara accept connections.";
+const FIREWALL: &str = "Windows Firewall may ask to let Skipwave accept connections.";
 
 /// Serial ports for PTT.
 #[cfg(windows)]
@@ -927,25 +1062,39 @@ fn glob_dev(dir: &str, prefix: &str) -> Vec<String> {
 }
 
 fn main() -> eframe::Result<()> {
-    let start = std::env::args().any(|a| a == "--start" || a == "xara://start" || a == "xara://start/");
+    let start = std::env::args()
+        .any(|a| a == "--start" || matches!(a.trim_end_matches('/'), "skipwave://start" | "xara://start"));
     desktop::install();
     let icon = window_icon(true);
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_title("xara")
-            .with_app_id("xara-app")
+            .with_title("Skipwave")
+            .with_app_id("skipwave-app")
             .with_inner_size([760.0, 760.0])
             .with_min_inner_size([620.0, 560.0])
             .with_icon(Arc::new(icon)),
         ..Default::default()
     };
-    eframe::run_native("xara", options, Box::new(move |cc| Ok(Box::new(App::new(cc, start)))))
+    eframe::run_native("Skipwave", options, Box::new(move |cc| Ok(Box::new(App::new(cc, start)))))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::time::Instant;
+
+    #[test]
+    fn the_rx_meter_reads_as_varas_does() {
+        // Read side by side with VARA HF 4.9.3 on the same audio: (Skipwave dBFS, VARA dB).
+        for (dbfs, vara) in [(-50.1, -31.0), (-39.9, -23.0), (-38.0, -21.0), (-31.8, -16.0), (-22.8, -5.0)] {
+            let (vu, verdict) = vu_reading(dbfs).unwrap();
+            assert!((vu - vara).abs() <= 2.0, "{dbfs} dBFS reads {vu}, VARA {vara}");
+            assert_eq!(verdict, "good");
+        }
+        assert_eq!(vu_reading(-10.0).map(|r| r.1), Some("too hot"));
+        assert_eq!(vu_reading(-60.0).map(|r| r.1), Some("low"));
+        assert_eq!(vu_reading(-120.0), None);
+    }
 
     #[test]
     fn the_starter_lets_go_only_after_connecting_and_staying_away() {

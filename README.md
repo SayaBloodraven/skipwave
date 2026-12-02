@@ -1,19 +1,32 @@
-# XaraNext
+# Skipwave
 
-XaraNext 1.3 is a VARA-compatible modem for linux, freebsd, macOS and windows, based
+Skipwave is a VARA-compatible modem for linux, freebsd, macOS and windows, based
 on xara 0.1.3 by x0rro. tested against VARA HF 4.9.0 and FM 4.4.0. it adds
 support for the waveforms VARA HF 4.9.1 and VARA FM 4.4.1 use from 2027
 (tested on air), and named keyings of your own (see below).
 
-it is a drop-in replacement: the programs are still called `xara`,
-`xara-monitor` and `xara-keygen`, and config files are unchanged.
+Skipwave was called XaraNext, and its programs `xara`, `xara-monitor` and
+`xara-keygen`. from 1.4 they are `skipwave`, `skipwave-monitor`,
+`skipwave-keygen` and the app `skipwave-app`, and the settings file is
+`skipwave.conf` in a `skipwave` folder (`~/.config/skipwave`,
+`%APPDATA%\skipwave`); settings in the old `xara` folders are copied over the
+first time Skipwave runs. the options and the config file's contents are
+unchanged. the code's crates keep xara's names.
+
+## credits
+
+ - xara by x0rro: the modem Skipwave is built on (MIT licence, see LICENSE)
+ - the NR5P fork of xara: the Windows port, the desktop app, the built-in
+   monitor, received text and more, credited entry by entry in CHANGELOG.md
+ - VARA by EA5HVK, which Skipwave is compatible with. Skipwave is not made or
+   endorsed by him
 
 ## minimum config
 
 set your call sign, HF bandwidth or FM mode, audio, and (if using a radio)
 radio and ptt. do this with command line flags or a config file.
 
-    xara --call YOURCALL --hf 2300 --audio alsa \
+    skipwave --call YOURCALL --hf 2300 --audio alsa \
          --capture plughw:CARD=Device,DEV=0 \
          --playback plughw:CARD=Device,DEV=0
 
@@ -24,10 +37,10 @@ to transmit, add `--radio` and `--ptt` flags.
  - web UI for configuration and management
  - all the usual TCP ports (works with your favorite software)
  - digipeating (enable by call with `--digi N1CALL`)
- - `xara-monitor`: passive VARA HF monitor (with web UI)
+ - `skipwave-monitor`: passive VARA HF monitor (with web UI)
  - received data as text in the web UI's Received box: your links' text, and
    with `--monitor`, other stations' links and CQs
- - `xara-app`: the modem with a window, for Linux and Windows (see
+ - `skipwave-app`: the modem with a window, for Linux and Windows (see
    [app/README.md](app/README.md)); `crates/xara-ffi` embeds the modem in an
    app
 
@@ -37,7 +50,8 @@ install deps (debian/ubuntu):
 
     apt install libpulse-dev libasound2-dev
 
-then install from here (`xara`, `xara-monitor` and `xara-keygen`):
+then install from here (`skipwave`, `skipwave-monitor` and `skipwave-keygen`;
+the crate is still called `xara`):
 
     cargo install --locked --git XXXX-1 xara
 
@@ -61,7 +75,7 @@ container on x86_64:
     # TARGET=armv7-unknown-linux-gnueabihf
 
     apt-get update && apt-get install -y --no-install-recommends ca-certificates git
-    git clone -b vVERSION XXXX-1 && cd xara
+    git clone -b vVERSION XXXX-1 skipwave && cd skipwave
     scripts/release_deps.sh $TARGET
     . ~/.cargo/env
     scripts/release_bins.sh $TARGET
@@ -70,16 +84,16 @@ container on x86_64:
 
 ### release files
 
-the project is called XaraNext, but the release files keep the name `xara`
-so existing install scripts work unchanged:
+up to 1.3 the release files were named `xara`, for the EmComm Tools
+installer; from 1.4 they are named `skipwave`:
 
- - `xara-VERSION.tar.gz`: the source. it unpacks into a single directory
-   called `xara`, the layout the EmComm Tools installer expects.
- - `xara-VERSION-vendor.tar.xz`: the source's dependencies, for building
-   offline. unpack it over the source; it adds `xara/vendor` and
-   `xara/.cargo`.
- - `xara-VERSION-TARGET.tar.xz`: ready-built `xara`, `xara-monitor` and
-   `xara-keygen`. linux targets: `x86_64-unknown-linux-gnu` (64-bit PC),
+ - `skipwave-VERSION.tar.gz`: the source. it unpacks into a single directory
+   called `skipwave`.
+ - `skipwave-VERSION-vendor.tar.xz`: the source's dependencies, for building
+   offline. unpack it over the source; it adds `skipwave/vendor` and
+   `skipwave/.cargo`.
+ - `skipwave-VERSION-TARGET.tar.xz`: ready-built `skipwave`, `skipwave-monitor`
+   and `skipwave-keygen`. linux targets: `x86_64-unknown-linux-gnu` (64-bit PC),
    `aarch64-unknown-linux-gnu` (64-bit ARM, e.g. Raspberry Pi OS 64-bit) and
    `armv7-unknown-linux-gnueabihf` (32-bit armhf, Raspberry Pi 2 and later).
    macOS targets: `aarch64-apple-darwin` (Apple silicon) and
@@ -116,6 +130,8 @@ so existing install scripts work unchanged:
     --addr A                KISS/command address (default: 127.0.0.1)
     --port N                command port (< 65535, default: 8300)
     --kiss-port N|off       KISS TCP port (default: 8100)
+    --vara-monitor-port N|off  answer VarAC's VARA monitor on port N (VarAC: 8350):
+                            BUSY and a BITRATE line for every VARA frame heard
     --persistence P         KISS p-persistence
 
     --registered            enable registered speeds
@@ -161,7 +177,7 @@ summary of settings:
                                 left (Digirig Lite; default 1000 Hz; Windows/WASAPI)
 
     --ptt-lead-ms N             PTT held for N ms before xmit (default: 0)
-    --audio-latency-ms N        allow for N ms of audio delay outside xara, both ways
+    --audio-latency-ms N        allow for N ms of audio delay outside skipwave, both ways
                                 together (SDR software, mixers; default: 0, max 1000)
     --ptt-tail-ms N             PTT held for N ms after xmit (default: 100)
     --ptt-max-s N               release PTT after N sec max (1-120, default: 30)
@@ -173,9 +189,9 @@ reaches 2027: new interleaver tables (on HF also new phase tables) and a
 different seed for the control codes. stations on the old and new waveform
 cannot hear each other.
 
-the old tables can be generated, so xara builds them itself. the new ones
-cannot, and xara does not ship them: they come from your own VARA
-installation. tell xara once where they are, one directory for HF and one
+the old tables can be generated, so skipwave builds them itself. the new ones
+cannot, and skipwave does not ship them: they come from your own VARA
+installation. tell skipwave once where they are, one directory for HF and one
 for FM:
 
     --hf-keying-dir DIR     Binary1.dat, Binary2.dat, Binary3.dat, Mod1.dat
@@ -185,12 +201,12 @@ for FM:
 a directory can be the VARA install directory itself or a copy of those
 files. the file names are the same for HF and FM but the contents are not,
 so keep them in two directories. both options can sit in the config file at
-the same time; xara uses the one that matches the mode it is started in:
+the same time; skipwave uses the one that matches the mode it is started in:
 
-    hf-keying-dir = /etc/xara/keying-hf
-    fm-keying-dir = /etc/xara/keying-fm
+    hf-keying-dir = /etc/skipwave/keying-hf
+    fm-keying-dir = /etc/skipwave/keying-fm
 
-xara checks the files and refuses to start if one is missing, damaged or of
+skipwave checks the files and refuses to start if one is missing, damaged or of
 the wrong kind. the waveform is chosen once at startup:
 
  - `--waveform auto`: old waveform until 2027, new from 2027 (same as VARA)
@@ -198,13 +214,13 @@ the wrong kind. the waveform is chosen once at startup:
  - `--waveform 2027`: always the new waveform (needs the keying directory
    for the mode in use)
 
-without a keying directory xara stays on the old waveform and warns from
+without a keying directory skipwave stays on the old waveform and warns from
 2027.
 
-either option can also point at a named keying made by `xara-keygen`
+either option can also point at a named keying made by `skipwave-keygen`
 (below).
 
-`xara-monitor` is HF only and takes `--hf-keying-dir` and `--waveform`. use
+`skipwave-monitor` is HF only and takes `--hf-keying-dir` and `--waveform`. use
 `--waveform legacy` to read an old recording after 2027, and `--waveform
 2027` to read a new one before.
 
@@ -213,25 +229,25 @@ either option can also point at a named keying made by `xara-keygen`
 known limit on FM: in VARA's 2027 FM tables the connect frame differs between
 narrow and wide (in the old tables it is the same). a narrow station and a
 wide station therefore cannot connect to each other on the 2027 waveform;
-set both ends to the same width. xara follows VARA's tables here, and VARA FM
+set both ends to the same width. skipwave follows VARA's tables here, and VARA FM
 4.4.1 itself is expected to behave the same way.
 
-status, HF: tested on air. xara connects to VARA HF 4.8.9 and to VARA HF
+status, HF: tested on air. skipwave connects to VARA HF 4.8.9 and to VARA HF
 4.9.1 on the old waveform (PC clock before 2027), and to VARA HF 4.9.1 on the
-new waveform (PC clock in 2027). xara also connects to xara on air.
+new waveform (PC clock in 2027). skipwave also connects to skipwave on air.
 
 status, FM: tested on air. named keyings and the monitor on the new waveform
 have only been tested in simulation. file formats and details are in
 [docs/keying.md](docs/keying.md).
 
-## xara-keygen
+## skipwave-keygen
 
-`xara-keygen` makes table files for a keying of your own, so a group of
+`skipwave-keygen` makes table files for a keying of your own, so a group of
 stations can share a channel and only react to each other. stations hear each
 other only if they loaded the same keying: frames, connect requests and all
 other control codes of any other keying (VARA's included) are ignored.
 
-    xara-keygen --name NAME --out DIR
+    skipwave-keygen --name NAME --out DIR
 
     --name NAME             name of the keying (A-Z, a-z, 0-9, - _ .)
     --out DIR               directory to write; gets hf_keying and fm_keying
@@ -255,7 +271,7 @@ exact generator is specified in [docs/keying.md](docs/keying.md).
 
 ## the built-in monitor
 
-`xara --monitor` runs the same passive decoder as `xara-monitor` on the
+`skipwave --monitor` runs the same passive decoder as `skipwave-monitor` on the
 modem's own audio, so one program and one sound card both work your links
 and show everyone else's, as VARA's monitor does. it decodes at 500 and
 2300 Hz (and 2750 when the modem runs 2750), since a decoder only reads links
@@ -275,13 +291,13 @@ it runs on its own threads and drops audio rather than
 delay the modem if the PC cannot keep up; it needs noticeably more CPU than
 the modem alone.
 
-## xara-monitor
+## skipwave-monitor
 
-`xara-monitor` listens to VARA HF traffic between other stations and never
+`skipwave-monitor` listens to VARA HF traffic between other stations and never
 transmits. it is considerably more demanding than `xara` and probably won't run
 on a pi.
 
-    xara-monitor --audio alsa --capture plughw:CARD=Device,DEV=0
+    skipwave-monitor --audio alsa --capture plughw:CARD=Device,DEV=0
 
 options:
 
@@ -313,7 +329,7 @@ options:
 
 ## registered mode
 
-run with `xara --registered ...` for higher speeds if you have a registered
+run with `skipwave --registered ...` for higher speeds if you have a registered
 copy of VARA. it is off unless you give the flag.
 
 the `registered` feature is part of the default build. to leave it out,

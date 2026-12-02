@@ -4,13 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<title>xara</title>
+<title>Skipwave</title>
 <link rel="stylesheet" href="common.css">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <header>
-  <div class="brand">xara <span id="mode" class="dim"></span></div>
+  <div class="brand">Skipwave <span id="mode" class="dim"></span></div>
   <div id="calls" class="calls"></div>
   <div id="conn" class="conn">connecting</div>
 </header>
@@ -36,11 +36,12 @@
       <span id="busy" class="led busy">BUSY</span>
       <span id="clip" class="led clip">CLIP</span>
     </div>
-    <div class="meter" id="rx">
+    <div class="meter vu" id="rx">
       <label>RX</label>
       <div class="bar"><div class="fill"></div><div class="hold"></div></div>
       <span class="val">-</span>
     </div>
+    <div class="scale vu"></div>
     <div class="meter" id="tx">
       <label>TX</label>
       <div class="bar"><div class="fill"></div><div class="hold"></div></div>
@@ -58,7 +59,7 @@
         <button id="abort" class="btn danger" type="button">Abort</button>
       </div>
     </div>
-    <p id="locked" class="hint" hidden>Controls need the link xara prints at startup (/?token=...).</p>
+    <p id="locked" class="hint" hidden>Controls need the link Skipwave prints at startup (/?token=...).</p>
   </section>
   <section class="card wf">
     <div class="card-head">
@@ -137,7 +138,7 @@
       <label>Playback device <select name="playback"><option value="">command line</option></select></label>
       <label>PTT lead (ms) <input name="ptt-lead-ms" type="number" min="0" max="1000" step="10"></label>
       <label>PTT tail (ms) <input name="ptt-tail-ms" type="number" min="0" max="1000" step="10"></label>
-      <label>Audio delay outside xara (ms) <input name="audio-latency-ms" type="number" min="0" max="1000" step="10"></label>
+      <label>Audio delay outside Skipwave (ms) <input name="audio-latency-ms" type="number" min="0" max="1000" step="10"></label>
     </form>
     <div class="buttons">
       <button id="set-save" class="btn" type="button">Save and restart</button>
@@ -145,7 +146,7 @@
       <button id="set-devices" class="btn" type="button">Refresh devices</button>
     </div>
     <p id="set-msg" class="hint"></p>
-    <p class="hint">Empty fields use the command line (shown greyed). xara restarts only while idle, which takes a few
+    <p class="hint">Empty fields use the command line (shown greyed). Skipwave restarts only while idle, which takes a few
       seconds; if saved settings fail to start, it falls back to the command line and says so here.</p>
   </section>
 </main>

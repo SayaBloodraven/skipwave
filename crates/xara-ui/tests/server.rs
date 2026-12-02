@@ -77,7 +77,7 @@ fn static_files_and_errors() {
     let (_t, addr) = start();
     let (st, body) = get(addr, "GET / HTTP/1.1");
     assert_eq!(st, "HTTP/1.1 200 OK");
-    assert!(body.contains("<title>xara</title>") && body.contains("app.js"));
+    assert!(body.contains("<title>Skipwave</title>") && body.contains("app.js"));
     assert_eq!(get(addr, "GET /app.js HTTP/1.1").0, "HTTP/1.1 200 OK");
     assert_eq!(get(addr, "GET /style.css?v=2 HTTP/1.1").0, "HTTP/1.1 200 OK");
     assert_eq!(get(addr, "GET /etc/passwd HTTP/1.1").0, "HTTP/1.1 404 Not Found");

@@ -115,7 +115,9 @@ fn unexpected_second_frame_is_picked_up() {
     let m = Modulator::new(bw);
     for rec in [3, 6, 10].map(|r| Record::new(r).unwrap()) {
         let n = bw.level(rec).frame_bytes() as usize;
-        let (f1, f2) = (random_frame(&mut rng, n), random_frame(&mut rng, n));
+        let (mut f1, f2) = (random_frame(&mut rng, n), random_frame(&mut rng, n));
+        // A transmission's first frame of two never says it is the last.
+        mark_last(&mut f1, false);
         let x = burst(&mut rng, &m, rec, &[&f1, &f2], 0.002);
         let mut rx = Receiver::new(bw, &[rec], 1, None);
         let ev = run(&mut rx, &x);
@@ -177,6 +179,119 @@ fn control_frames() {
     }
 }
 
+/// The control byte's last bit (third byte from the end), which only a transmission's final
+/// frame carries.
+const LAST: u8 = 2;
+
+/// Sets or clears a test frame's last bit, keeping its CRC right.
+fn mark_last(frame: &mut Vec<u8>, last: bool) {
+    let n = frame.len();
+    frame[n - 3] = if last { frame[n - 3] | LAST } else { frame[n - 3] & !LAST };
+    frame.truncate(n - 2);
+    let crc = xara_phy::crc::crc16_genibus(frame).to_be_bytes();
+    frame.extend(crc);
+}
+
+/// Signals carrying on after a frame (other stations on a busy frequency) for a second.
+fn other_stations(rng: &mut Rng, x: &mut [f64], from: usize, ms: usize) {
+    let tones: Vec<(f64, f64)> =
+        (6..60).map(|k| (k as f64 * 50.0, rng.below(1000) as f64 / 1000.0 * std::f64::consts::TAU)).collect();
+    let g = 0.12 / (tones.len() as f64 / 2.0).sqrt();
+    for i in 0..ms * 48 {
+        let t = i as f64 / 48000.0;
+        x[from + i] += g * tones.iter().map(|&(f, ph)| (std::f64::consts::TAU * f * t + ph).sin()).sum::<f64>();
+    }
+}
+
+/// A frame marked last is handed over as soon as it is decoded, even with signals carrying on
+/// after it: nothing can follow it in its transmission. On ZS4WW's 500 Hz link (2026-12-01,
+/// 14.105 MHz) each level-1 frame was held back 5.3 s, a whole frame's length, while the
+/// receiver watched for a second frame in other stations' signals, so frames decoded right
+/// were answered as missed and sent again. Unmarked, the receiver still waits and looks.
+#[test]
+fn a_frame_marked_last_is_handed_over_at_once() {
+    let mut rng = Rng::new(12);
+    for bw in Bandwidth::ALL {
+        let m = Modulator::new(bw);
+        for rec in [1, 3].map(|r| Record::new(r).unwrap()) {
+            for last in [true, false] {
+                let n = bw.level(rec).frame_bytes() as usize;
+                let mut frame = random_frame(&mut rng, n);
+                mark_last(&mut frame, last);
+                let tx = normalise(&m.transmission(rec, &[&frame], &mut |k| rng.below(k)));
+                let mut x = vec![0.0; 24000];
+                x.extend(&tx);
+                let end = x.len();
+                x.extend(vec![0.0; 600_000]);
+                other_stations(&mut rng, &mut x, end, 1000);
+                let x: Vec<f64> = x.iter().map(|v| v + 0.002 * rng.gauss()).collect();
+                let mut rx = Receiver::new(bw, &[rec], 1, None);
+                let mut handed = Vec::new();
+                for (i, b) in x.chunks(480).enumerate() {
+                    for e in rx.feed(b) {
+                        if let Event::Tx(t) = e {
+                            handed.push((t.ok(), ((i + 1) * 480).saturating_sub(end)));
+                        }
+                    }
+                }
+                assert_eq!(handed.len(), 1, "{bw:?} {rec:?} last {last}: {handed:?}");
+                assert_eq!(handed[0].0, [true], "{bw:?} {rec:?} last {last}");
+                if last {
+                    assert!(handed[0].1 < 24000, "{bw:?} {rec:?}: handed over {} samples after the frame", handed[0].1);
+                }
+            }
+        }
+    }
+}
+
+/// Silence from the radio (an SDR that mutes its receiver while this station transmits, and
+/// a little after) is not the band's noise floor. Taken as one, every weak frame followed by
+/// plain band noise looked like the start of a second frame and was held back a whole
+/// frame's length: K7QB's 500 Hz level-1 text on 2026-12-01 through ZeusSDR, each frame 5.3 s
+/// late and answered as missed. Here a weak frame, not marked last, follows two seconds of
+/// such silence and is followed by nothing but noise: it is handed over at once.
+#[test]
+fn radio_silence_before_a_weak_frame_does_not_hold_it_back() {
+    let mut rng = Rng::new(13);
+    let mut slow = Vec::new();
+    for bw in Bandwidth::ALL {
+        let m = Modulator::new(bw);
+        for rec in [1, 3].map(|r| Record::new(r).unwrap()) {
+            let n = bw.level(rec).frame_bytes() as usize;
+            let mut frame = random_frame(&mut rng, n);
+            mark_last(&mut frame, false);
+            let tx = normalise(&m.transmission(rec, &[&frame], &mut |k| rng.below(k)));
+            // Weak: about as strong as the band's noise within the signal's own bandwidth
+            // (K7QB's frames were near -10 dB).
+            let noise = if bw == Bandwidth::Hz500 { 0.8 } else { 0.35 };
+            // Noise, then a second and a half of the radio's silence ending just before the
+            // frame (this station's reply, and the SDR's resume delay), then the frame.
+            let mut x: Vec<f64> = (0..48000).map(|_| noise * rng.gauss()).collect();
+            x.extend(vec![0.0; 72000]);
+            x.extend((0..4800).map(|_| noise * rng.gauss()));
+            x.extend(tx.iter().map(|v| v + noise * rng.gauss()));
+            let end = x.len();
+            x.extend((0..600_000).map(|_| noise * rng.gauss()));
+            let mut rx = Receiver::new(bw, &[rec], 1, None);
+            let mut handed = None;
+            for (i, b) in x.chunks(480).enumerate() {
+                for e in rx.feed(b) {
+                    if let Event::Tx(t) = e {
+                        if t.ok() == [true] && handed.is_none() {
+                            handed = Some(((i + 1) * 480).saturating_sub(end));
+                        }
+                    }
+                }
+            }
+            match handed {
+                Some(late) if late < 24000 => {}
+                other => slow.push((bw, rec, other)),
+            }
+        }
+    }
+    assert!(slow.is_empty(), "handed over late or not decoded (samples after the frame): {slow:?}");
+}
+
 #[test]
 fn noise_after_a_single_frame_is_not_frame_2() {
     let mut rng = Rng::new(11);
@@ -214,7 +329,7 @@ fn noise_after_a_single_frame_is_not_frame_2() {
                 for (i, b) in x.chunks(480).enumerate() {
                     for e in rx.feed(b) {
                         if let Event::Tx(t) = e {
-                            txs.push((t.ok(), (i + 1) * 480 - end));
+                            txs.push((t.ok(), ((i + 1) * 480).saturating_sub(end)));
                         }
                     }
                 }

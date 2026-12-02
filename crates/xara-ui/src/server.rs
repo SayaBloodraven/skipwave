@@ -47,14 +47,14 @@ const COMMON_JS: &str = include_str!("../web/common.js");
 const COMMON_CSS: &str = include_str!("../web/common.css");
 
 pub(crate) const MODEM: Pages = Pages {
-    name: "xara",
+    name: "skipwave",
     index: include_str!("../web/index.html"),
     app: include_str!("../web/app.js"),
     style: include_str!("../web/style.css"),
 };
 
 pub const MONITOR: Pages = Pages {
-    name: "xara-monitor",
+    name: "skipwave-monitor",
     index: include_str!("../web/monitor/index.html"),
     app: include_str!("../web/monitor/app.js"),
     style: include_str!("../web/monitor/style.css"),

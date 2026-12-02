@@ -95,7 +95,7 @@ impl PttSpec {
                 format!("--ptt cm108: expected {dev}VID:PID[:GPIO] (VID and PID as 4-digit hex, GPIO 1-8)")
             }),
             "trusdx" if !cfg!(feature = "trusdx") => {
-                Err("--ptt trusdx: xara was built without the trusdx feature".into())
+                Err("--ptt trusdx: skipwave was built without the trusdx feature".into())
             }
             "trusdx" if rest.is_empty() => Ok(Self::Trusdx),
             "rigctld" => Ok(Self::Rigctld(if rest.is_empty() { RIGCTLD_DEFAULT.into() } else { rest.into() })),

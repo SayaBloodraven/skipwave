@@ -104,6 +104,8 @@ h2 { margin: 0 0 10px; font-size: 13px; text-transform: uppercase; letter-spacin
   clip-path: inset(0 100% 0 0);
   transition: clip-path 90ms linear;
 }
+/* VARA's zones on its scale, -50..+10: yellow to -34.5, green to -4.5, red above */
+.meter.vu .fill { background: linear-gradient(90deg, var(--warn) 0 25.83%, var(--good) 25.83% 75.83%, var(--bad) 75.83%); }
 .hold { position: absolute; top: 0; bottom: 0; width: 2px; left: 0; background: var(--text); opacity: .7; }
 .val { font-family: var(--mono); font-size: 13px; text-align: right; font-variant-numeric: tabular-nums; }
 .scale { display: flex; justify-content: space-between; margin-left: 38px; margin-right: 86px; font-size: 11px; color: var(--dim); }

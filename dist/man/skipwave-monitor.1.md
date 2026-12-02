@@ -1,5 +1,5 @@
 ---
-title: XARA-MONITOR
+title: SKIPWAVE-MONITOR
 section: 1
 header: User Commands
 date: 2026-10-31
@@ -7,16 +7,16 @@ date: 2026-10-31
 
 # NAME
 
-xara-monitor - passive VARA HF traffic monitor
+skipwave-monitor - passive VARA HF traffic monitor
 
 # SYNOPSIS
 
-**xara-monitor** (**--wav** *FILE* | **--stdin** *RATE* | [**--audio** *BACKEND*]
+**skipwave-monitor** (**--wav** *FILE* | **--stdin** *RATE* | [**--audio** *BACKEND*]
 **--capture** *SOURCE*) [*options*]
 
 # DESCRIPTION
 
-**xara-monitor** decodes VARA HF sessions between other stations and prints
+**skipwave-monitor** decodes VARA HF sessions between other stations and prints
 timestamped details about the observed packets.
 
 # OPTIONS
@@ -58,7 +58,7 @@ timestamped details about the observed packets.
 
 :   Directory holding the HF tables for the 2027 waveform, taken from your
     own VARA HF 4.9.1 installation, or a named keying made by
-    **xara-keygen**(1). The tables are not shipped with xara.
+    **skipwave-keygen**(1). The tables are not shipped with skipwave.
 
 **--waveform** *auto*|*legacy*|*2027*
 
@@ -109,6 +109,6 @@ closed; 1 on an error; 2 on a bad command line; 130 on a second signal.
 
 # SEE ALSO
 
-**xara**(1), **sox**(1)
+**skipwave**(1), **sox**(1)
 
-README.md and docs/keying.md in the XaraNext source
+README.md and docs/keying.md in the Skipwave source

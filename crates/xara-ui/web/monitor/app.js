@@ -10,7 +10,7 @@ const GROUP = {
 };
 
 const log = new LogView($("log"), 3000, 800);
-const rx = meter("rx");
+const rx = meter("rx", true);
 const GROUPS = ["ctrl", "data", "payload", "unproto", "notes"];
 const groups = new Set(savedGroups());
 let collapse = pref.get("xara-monitor.collapse", "on") !== "off";

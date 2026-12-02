@@ -1,6 +1,6 @@
 // The app icon, drawn rather than shipped as a file: a blue disc with a mast and two radio
 // waves. Used for the window; on Linux for the PNGs of the desktop entry (desktop.rs); and on
-// Windows built into xara-app.exe as its icon by build.rs, which includes this file.
+// Windows built into skipwave-app.exe as its icon by build.rs, which includes this file.
 
 /// RGBA pixels of the icon at `size` x `size`: with its waves when `on` (the modem running),
 /// a bare mast when not.

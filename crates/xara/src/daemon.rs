@@ -26,10 +26,10 @@ use xara_ui::settings::{self, Device, Devices, Entry, Init, Pairs, Settings};
 use xara_ui::telemetry::{self, EVENT_QUEUE};
 
 const USAGE: Usage = Usage {
-    name: "xara",
-    synopsis: "usage: xara [--config FILE] --call CALL --capture SOURCE\n            \
+    name: "skipwave",
+    synopsis: "usage: skipwave [--config FILE] --call CALL --capture SOURCE\n            \
                --playback SINK [options]\n       \
-               xara [--config FILE] --list-devices [--audio BACKEND]",
+               skipwave [--config FILE] --list-devices [--audio BACKEND]",
     tagline: "a VARA-compatible HF/FM modem",
     sections: &["minimum config", "options", "PTT settings"],
 };
@@ -51,6 +51,8 @@ struct Args {
     fm: Option<FmBandwidth>,
     port: u16,
     kiss_port: Option<u16>,
+    /// The port VarAC looks for VARA's monitor on, answered by this modem (see Tnc::watcher).
+    vara_monitor_port: Option<u16>,
     persistence: f64,
     addr: String,
     drive_db: f64,
@@ -94,6 +96,7 @@ fn defaults() -> Args {
         fm: None,
         port: 8300,
         kiss_port: Some(xara_host::kiss::DEFAULT_PORT),
+        vara_monitor_port: None,
         persistence: xara_arq::hf::broadcast::DEFAULT_PERSISTENCE,
         addr: crate::DEFAULT_ADDR.into(),
         drive_db: DEFAULT_DRIVE_DB,
@@ -155,6 +158,12 @@ fn take(a: &mut Args, k: &str, mut v: impl FnMut() -> Result<String, String>) ->
                 p => Some(num(k, p)?),
             }
         }
+        "--vara-monitor-port" => {
+            a.vara_monitor_port = match v()?.as_str() {
+                "off" | "OFF" => None,
+                p => Some(num(k, p)?),
+            }
+        }
         "--persistence" => a.persistence = finite(k, &v()?)?.clamp(0.0, 1.0),
         "--addr" => a.addr = v()?,
         "--drive-db" => a.drive_db = finite(k, &v()?)?,
@@ -190,7 +199,7 @@ fn take(a: &mut Args, k: &str, mut v: impl FnMut() -> Result<String, String>) ->
         "--registered" => return Err("not built with registered features".into()),
         #[cfg(feature = "registered")]
         "--offer-level" => a.offer_level = Some(num(k, &v()?)?),
-        _ if k == "--trusdx-speaker" => return Err(format!("{k}: xara was built without the trusdx feature")),
+        _ if k == "--trusdx-speaker" => return Err(format!("{k}: skipwave was built without the trusdx feature")),
         _ if k == "--vara-dir" => return Err(format!("{k} was replaced by --hf-keying-dir and --fm-keying-dir")),
         _ => return Err(format!("unknown option {k}")),
     }
@@ -329,7 +338,8 @@ fn default_config() -> Option<PathBuf> {
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))
         .or_else(|| std::env::var_os("APPDATA").filter(|_| cfg!(windows)).map(PathBuf::from))?;
-    Some(base.join("xara").join("xara.conf")).filter(|p| p.exists())
+    crate::rename::migrate();
+    Some(base.join(crate::rename::NAME).join(crate::rename::CONF)).filter(|p| p.exists())
 }
 
 fn with_config(argv: &[String]) -> Result<(Option<PathBuf>, Vec<String>), String> {
@@ -399,7 +409,7 @@ fn ui_token(a: &Args, dir: Option<&Path>, inherited: Option<String>) -> std::io:
     match dir.map(stored_token) {
         Some(Ok(t)) => Ok(Some(t)),
         Some(Err(e)) => {
-            say!("UI token not saved ({e}); it changes when xara starts again");
+            say!("UI token not saved ({e}); it changes when skipwave starts again");
             new_token().map(Some)
         }
         None => new_token().map(Some),
@@ -530,7 +540,7 @@ fn run(
     crate::log::line(
         true,
         format_args!(
-            "xara {}: {} {mode}, cmd {} data {}, {} -> {}",
+            "skipwave {}: {} {mode}, cmd {} data {}, {} -> {}",
             env!("CARGO_PKG_VERSION"),
             a.call,
             host.cmd_addr,
@@ -577,6 +587,11 @@ fn serve<M: Modem>(
         say!("KISS {}", k.addr);
         tnc.set_kiss(k);
     }
+    if let Some(p) = a.vara_monitor_port {
+        let w = Host::bind(&a.addr, p)?;
+        say!("VarAC's monitor port {} (data {}): answered by this modem, no second VARA needed", w.cmd_addr, w.data_addr);
+        tnc.set_watcher(w);
+    }
     tnc.set_echo(!a.quiet);
     let _ui = match a.ui.port {
         Some(p) => {
@@ -611,7 +626,11 @@ fn serve<M: Modem>(
             let mut calls = vec![a.call.clone()];
             calls.extend(a.monitor_calls.iter().cloned());
             let opts = MonitorOpts { calls, ..MonitorOpts::default() };
-            let m = LiveMonitor::start(&bws, &opts)?;
+            let known = crate::monitor::known::default_path().map_or_else(Default::default, crate::monitor::known::Known::load);
+            if !known.is_empty() {
+                info!("monitor: {} stations known from earlier sessions", known.len());
+            }
+            let m = LiveMonitor::start_with(&bws, &opts, known)?;
             let hz: Vec<String> = bws.iter().map(|b| b.hz().to_string()).collect();
             say!("monitor: listening at {} Hz", hz.join(", "));
             // Show the (empty) Monitor box on the web UI from the start.
@@ -808,7 +827,7 @@ fn restart(argv: &[String], token: Option<&str>, record_part: Option<u32>) -> Ex
     ExitCode::from(EXIT_RESTART_FAILED)
 }
 
-/// The `xara` command.
+/// The `skipwave` command.
 pub fn main() -> ExitCode {
     #[cfg(windows)]
     if !crate::supervise::is_worker() {
@@ -900,7 +919,7 @@ fn session(
     if base.list_devices {
         return list_devices(base.audio).map(|c| Done::Exit(if c == ExitCode::SUCCESS { 0 } else { 1 }));
     }
-    crate::log::init("xara", base.quiet);
+    crate::log::init("skipwave", base.quiet);
     if let Some(p) = &base.log {
         crate::log::open(p).map_err(|e| format!("--log {}: {e}", p.display()))?;
     }

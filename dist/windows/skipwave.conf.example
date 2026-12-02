@@ -1,7 +1,7 @@
-# xara on Windows. xara reads %APPDATA%\xara\xara.conf on every start (or pass
+# Skipwave on Windows. Skipwave reads %APPDATA%\skipwave\skipwave.conf on every start (or pass
 # --config FILE); options on the command line win over this file.
 #
-# list sound devices with:  xara --list-devices
+# list sound devices with:  skipwave --list-devices
 
 ###
 # your call, and HF or FM (pick one)
@@ -17,25 +17,25 @@ hf = 2300
 #capture = Microphone (USB Audio CODEC)
 #playback = Speakers (USB Audio CODEC)
 
-# TX audio queue in ms, raise it if xara logs playback underruns
+# TX audio queue in ms, raise it if Skipwave logs playback underruns
 #tx-buffer-ms = 40
 
 ###
-# radio and PTT. with --radio xara plays into a real sound card; without it,
+# radio and PTT. with --radio Skipwave plays into a real sound card; without it,
 # playback must go into a virtual cable such as VB-Audio CABLE.
 
 #radio
 #drive-db = -10
 
-# PTT keyed by the program using xara (VarAC, Winlink Express, Pat...) over its
-# own CAT: xara sends it "PTT ON" and "PTT OFF" on the command port as VARA does,
+# PTT keyed by the program using Skipwave (VarAC, Winlink Express, Pat...) over its
+# own CAT: Skipwave sends it "PTT ON" and "PTT OFF" on the command port as VARA does,
 # and keys nothing itself. raise ptt-lead-ms if the start of a transmission is
 # cut off, since CAT over a network takes a moment to key the radio.
 #ptt = vox
 #ptt-lead-ms = 50
 
-# audio delay xara cannot see, from SDR software or an audio mixer (Wave Link,
-# VoiceMeeter) between xara and the radio: your station's delay, both ways
+# audio delay Skipwave cannot see, from SDR software or an audio mixer (Wave Link,
+# VoiceMeeter) between Skipwave and the radio: your station's delay, both ways
 # together. raise it if connected QSOs retry a lot at a good S/N.
 #audio-latency-ms = 80
 
@@ -50,7 +50,7 @@ hf = 2300
 # hamlib rigctld (rigctld.exe), shared with any other program using it
 #ptt = rigctld:127.0.0.1:4532
 
-# Digirig Lite, keyed by a tone: xara plays in stereo, the modem on the left and a
+# Digirig Lite, keyed by a tone: Skipwave plays in stereo, the modem on the left and a
 # 1000 Hz tone on the right while transmitting (tone:HZ for another frequency)
 #ptt = tone
 
@@ -72,4 +72,4 @@ hf = 2300
 # web UI. keep settings saved from it in a folder of your own:
 
 #ui-port = 8080
-#state-dir = C:\Users\YOU\AppData\Local\xara
+#state-dir = C:\Users\YOU\AppData\Local\skipwave

@@ -1,6 +1,6 @@
 [Unit]
-Description=xara VARA-compatible modem (%i)
-Documentation=man:xara(1)
+Description=skipwave VARA-compatible modem (%i)
+Documentation=man:skipwave(1)
 After=network.target sound.target modprobe@cdc_acm.service modprobe@usbserial.service modprobe@hid.service
 Wants=modprobe@cdc_acm.service modprobe@usbserial.service modprobe@hid.service
 StartLimitIntervalSec=10min
@@ -8,10 +8,10 @@ StartLimitBurst=5
 
 [Service]
 Type=exec
-StateDirectory=xara/%i
-ExecStart=/usr/bin/xara --config /etc/xara/%i.conf
-User=xara
-Group=xara
+StateDirectory=skipwave/%i
+ExecStart=/usr/bin/skipwave --config /etc/skipwave/%i.conf
+User=skipwave
+Group=skipwave
 SupplementaryGroups=audio dialout plugdev
 Restart=on-failure
 RestartSec=10s

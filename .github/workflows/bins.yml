@@ -43,8 +43,8 @@ jobs:
           if [ -n "$q" ]; then apt-get install -y --no-install-recommends qemu-user; fi
           mkdir smoke
           tar -C smoke -xJf target/dist/*.tar.xz
-          $q smoke/*/xara --version
-          $q smoke/*/xara-monitor --version
+          $q smoke/*/skipwave --version
+          $q smoke/*/skipwave-monitor --version
       - uses: actions/upload-artifact@v4
         with:
           name: bins-${{ matrix.target }}
@@ -69,9 +69,9 @@ jobs:
         run: |
           mkdir smoke
           tar -C smoke -xJf target/dist/*.tar.xz
-          smoke/*/xara --version
-          smoke/*/xara-monitor --version
-          smoke/*/xara-keygen --version
+          smoke/*/skipwave --version
+          smoke/*/skipwave-monitor --version
+          smoke/*/skipwave-keygen --version
       - uses: actions/upload-artifact@v4
         with:
           name: bins-${{ matrix.runner }}

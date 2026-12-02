@@ -2,6 +2,8 @@
 
 #[cfg(alsa)]
 pub mod alsa;
+#[cfg(asio)]
+pub mod asio;
 #[cfg(coreaudio)]
 pub mod coreaudio;
 #[cfg(coreaudio)]
@@ -21,7 +23,7 @@ pub mod wasapi;
 
 #[cfg(not(any(pulse, alsa, coreaudio, wasapi, feature = "trusdx")))]
 compile_error!(
-    "xara needs an audio backend: enable the pulse or alsa feature, or build on macOS (CoreAudio) or Windows (WASAPI)"
+    "skipwave needs an audio backend: enable the pulse or alsa feature, or build on macOS (CoreAudio) or Windows (WASAPI)"
 );
 
 use std::collections::VecDeque;
@@ -108,7 +110,7 @@ impl Behind {
     pub fn tick(&mut self, backlog: Option<usize>) {
         if let Some(n) = self.over(backlog) {
             say!(
-                "audio: {} ms of capture waiting to be read (xara is falling behind real time: CPU overload?)",
+                "audio: {} ms of capture waiting to be read (skipwave is falling behind real time: CPU overload?)",
                 n * 1000 / RATE as usize
             );
         }
@@ -244,6 +246,7 @@ pub enum Backend {
     Alsa,
     CoreAudio,
     Wasapi,
+    Asio,
     Trusdx,
 }
 
@@ -270,6 +273,7 @@ impl std::str::FromStr for Backend {
             "alsa" => Self::Alsa,
             "coreaudio" => Self::CoreAudio,
             "wasapi" => Self::Wasapi,
+            "asio" => Self::Asio,
             "trusdx" => Self::Trusdx,
             _ => {
                 let built: Vec<_> = Self::ALL.into_iter().filter(|b| b.built()).map(Self::name).collect();
@@ -281,7 +285,7 @@ impl std::str::FromStr for Backend {
 }
 
 impl Backend {
-    const ALL: [Self; 5] = [Self::Pulse, Self::Alsa, Self::CoreAudio, Self::Wasapi, Self::Trusdx];
+    const ALL: [Self; 6] = [Self::Pulse, Self::Alsa, Self::CoreAudio, Self::Wasapi, Self::Asio, Self::Trusdx];
 
     pub fn built(self) -> bool {
         match self {
@@ -289,6 +293,7 @@ impl Backend {
             Self::Alsa => cfg!(alsa),
             Self::CoreAudio => cfg!(coreaudio),
             Self::Wasapi => cfg!(wasapi),
+            Self::Asio => cfg!(asio),
             Self::Trusdx => cfg!(feature = "trusdx"),
         }
     }
@@ -299,6 +304,7 @@ impl Backend {
             Self::Alsa => "alsa",
             Self::CoreAudio => "coreaudio",
             Self::Wasapi => "wasapi",
+            Self::Asio => "asio",
             Self::Trusdx => "trusdx",
         }
     }
@@ -309,12 +315,14 @@ fn unbuilt_why(b: Backend) -> String {
         "coreaudio is only available on macOS".into()
     } else if b == Backend::Wasapi {
         "wasapi is only available on Windows".into()
+    } else if b == Backend::Asio {
+        "asio is only in Windows builds made with the asio feature".into()
     } else if cfg!(target_os = "macos") && b != Backend::Trusdx {
         format!("{} is not available on macOS", b.name())
     } else if cfg!(windows) && b != Backend::Trusdx {
         format!("{} is not available on Windows", b.name())
     } else {
-        format!("xara was built without the {} feature", b.name())
+        format!("skipwave was built without the {} feature", b.name())
     }
 }
 
@@ -344,6 +352,8 @@ pub fn open(
         Backend::CoreAudio => Ok(Box::new(coreaudio::CoreAudioIo::open(capture, playback, radio, tx)?)),
         #[cfg(wasapi)]
         Backend::Wasapi => Ok(Box::new(wasapi::WasapiIo::open(capture, playback, radio, tx, tone)?)),
+        #[cfg(asio)]
+        Backend::Asio => Ok(Box::new(asio::AsioIo::open(capture, playback, radio, tx)?)),
         #[cfg(feature = "trusdx")]
         Backend::Trusdx => Ok(Box::new(trusdx::TrusdxIo::open(capture, playback, radio, speaker)?)),
         _ => Err(unbuilt(b)),
@@ -361,6 +371,8 @@ pub fn check_playback(b: Backend, playback: &str, radio: bool) -> io::Result<()>
         Backend::CoreAudio => coreaudio::check(playback, radio),
         #[cfg(wasapi)]
         Backend::Wasapi => wasapi::check(playback, radio),
+        #[cfg(asio)]
+        Backend::Asio => asio::check(playback, radio),
         #[cfg(feature = "trusdx")]
         Backend::Trusdx => trusdx::check(playback),
         _ => Err(unbuilt(b)),
@@ -377,6 +389,8 @@ pub fn list(b: Backend) -> io::Result<(DeviceList, DeviceList)> {
         Backend::CoreAudio => coreaudio::list(),
         #[cfg(wasapi)]
         Backend::Wasapi => wasapi::list(),
+        #[cfg(asio)]
+        Backend::Asio => asio::list(),
         #[cfg(feature = "trusdx")]
         Backend::Trusdx => trusdx::list(),
         _ => Err(unbuilt(b)),
@@ -393,6 +407,8 @@ pub fn open_capture(b: Backend, capture: &str) -> io::Result<Box<dyn Audio>> {
         Backend::CoreAudio => Ok(Box::new(coreaudio::CoreAudioIo::open_capture(capture)?)),
         #[cfg(wasapi)]
         Backend::Wasapi => Ok(Box::new(wasapi::WasapiIo::open_capture(capture)?)),
+        #[cfg(asio)]
+        Backend::Asio => Ok(Box::new(asio::AsioIo::open_capture(capture)?)),
         #[cfg(feature = "trusdx")]
         Backend::Trusdx => Ok(Box::new(trusdx::TrusdxIo::open_capture(capture)?)),
         _ => Err(unbuilt(b)),

@@ -64,7 +64,7 @@ impl Settings {
     }
 
     pub fn save(&self, changes: &Pairs) -> Result<Pairs, String> {
-        let dir = self.dir.as_ref().ok_or("no state directory: start xara with --state-dir or as a systemd service")?;
+        let dir = self.dir.as_ref().ok_or("no state directory: start skipwave with --state-dir or as a systemd service")?;
         let mut saved = self.saved.lock().unwrap_or_else(|e| e.into_inner());
         let next = merge(&saved, changes);
         (self.validate)(&next)?;
@@ -189,7 +189,7 @@ pub fn store(dir: &Path, kv: &Pairs) -> io::Result<()> {
         _ => {}
     }
     let mut f = crate::new_file(&tmp, 0o644)?;
-    f.write_all(b"# written by xara; keys are xara(1) options without the leading --\n")?;
+    f.write_all(b"# written by skipwave; keys are skipwave(1) options without the leading --\n")?;
     f.write_all(render(kv).as_bytes())?;
     f.sync_all()?;
     std::fs::rename(&tmp, dir.join(FILE))

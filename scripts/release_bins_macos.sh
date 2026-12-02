@@ -10,7 +10,7 @@ arm64) target=aarch64-apple-darwin ;;
 x86_64) target=x86_64-apple-darwin ;;
 *) echo "unsupported architecture $(uname -m)" >&2 && exit 1 ;;
 esac
-name=xara-$ver-$target
+name=skipwave-$ver-$target
 toolchain=$(cat "$root/.rust-version")
 export RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/cargo"
 cargo "+$toolchain" build --manifest-path "$root/Cargo.toml" --locked --release --target "$target" -p xara
@@ -18,7 +18,7 @@ stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
 mkdir "$stage/$name"
 bin=${CARGO_TARGET_DIR:-$root/target}/$target/release
-cp "$bin/xara" "$bin/xara-monitor" "$bin/xara-keygen" "$root/LICENSE" "$root/README.md" "$stage/$name/"
+cp "$bin/skipwave" "$bin/skipwave-monitor" "$bin/skipwave-keygen" "$root/LICENSE" "$root/README.md" "$stage/$name/"
 cp -R "$root/dist" "$stage/$name/"
 tar -C "$stage" -cJf "$out/$name.tar.xz" "$name"
 {

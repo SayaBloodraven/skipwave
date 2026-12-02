@@ -1,5 +1,5 @@
 ---
-title: XARA
+title: SKIPWAVE
 section: 1
 header: User Commands
 date: 2026-10-31
@@ -7,19 +7,19 @@ date: 2026-10-31
 
 # NAME
 
-xara - VARA-compatible HF/FM modem
+skipwave - VARA-compatible HF/FM modem
 
 # SYNOPSIS
 
-**xara** [**--audio** *BACKEND*] **--call** *CALL* **--capture** *SOURCE* **--playback** *SINK*
+**skipwave** [**--audio** *BACKEND*] **--call** *CALL* **--capture** *SOURCE* **--playback** *SINK*
 [*options*]\
-**xara** [**--audio** *BACKEND*] **--radio --ptt** *PTT* **--call** *CALL* **--capture** *SOURCE*
+**skipwave** [**--audio** *BACKEND*] **--radio --ptt** *PTT* **--call** *CALL* **--capture** *SOURCE*
 **--playback** *SINK* [*options*]\
-**xara** [**--audio** *BACKEND*] **--list-devices**
+**skipwave** [**--audio** *BACKEND*] **--list-devices**
 
 # DESCRIPTION
 
-**xara** is a modem compatible with VARA HF and VARA FM. It supports audio via
+**skipwave** is a modem compatible with VARA HF and VARA FM. It supports audio via
 ALSA and PipeWire/Pulse on Linux and FreeBSD, and CoreAudio on macOS. It also exposes TCP ports for VARA's command and data
 along with KISS for applications such as Pat. See the README for full details.
 
@@ -32,8 +32,8 @@ along with KISS for applications such as Pat. See the README for full details.
     *key* **=** *value*. For example, **capture = plughw:CARD=Device,DEV=0**.
     Repeated keys are treated the same way as repeated options.
 
-    Without **--config**, xara reads *$XDG_CONFIG_HOME/xara/xara.conf* (by
-    default *~/.config/xara/xara.conf*) if it exists.
+    Without **--config**, skipwave reads *$XDG_CONFIG_HOME/skipwave/skipwave.conf* (by
+    default *~/.config/skipwave/skipwave.conf*) if it exists.
 
 **--audio** pulse|alsa|coreaudio
 
@@ -58,7 +58,7 @@ along with KISS for applications such as Pat. See the README for full details.
 **--tx-buffer-ms** *N*
 
 :   Transmit audio queued ahead of the sound card, in ms. 30-500 (default 40).
-    Raise it if xara logs playback underruns: try 80, then 160. xara times its
+    Raise it if skipwave logs playback underruns: try 80, then 160. skipwave times its
     transmissions around the extra delay, but keep it as low as runs without
     underruns.
 
@@ -135,7 +135,7 @@ along with KISS for applications such as Pat. See the README for full details.
 
 **--ui-token** *T*
 
-:   UI secret key required to remotely control the rig. If not supplied, xara
+:   UI secret key required to remotely control the rig. If not supplied, skipwave
     generates a random token and keeps it in *DIR*/ui-token.
 
 **--radio**
@@ -171,15 +171,15 @@ along with KISS for applications such as Pat. See the README for full details.
 
 :   Directory holding the HF tables for the 2027 waveform (Binary1.dat,
     Binary2.dat, Binary3.dat, Mod1.dat, Mod2.dat), taken from your own VARA HF
-    4.9.1 installation; they are not shipped with xara. May instead hold a
-    named keying made by **xara-keygen**(1). Used in HF mode only.
+    4.9.1 installation; they are not shipped with skipwave. May instead hold a
+    named keying made by **skipwave-keygen**(1). Used in HF mode only.
 
 **--fm-keying-dir** *DIR*
 
 :   Directory holding the FM tables for the 2027 waveform (Binary1.dat,
     Binary2.dat), taken from your own VARA FM 4.4.1 installation; they are not
-    shipped with xara. May instead hold an FM named keying made by
-    **xara-keygen**(1). Used in FM mode only. Both directories can be set at
+    shipped with skipwave. May instead hold an FM named keying made by
+    **skipwave-keygen**(1). Used in FM mode only. Both directories can be set at
     once, for example in the config file.
 
 **--waveform** *auto*|*legacy*|*2027*
@@ -209,7 +209,7 @@ along with KISS for applications such as Pat. See the README for full details.
 
 **75**
 
-:   A restart asked for from the web UI could not re-execute xara; a service manager
+:   A restart asked for from the web UI could not re-execute skipwave; a service manager
     should start it again.
 
 **101**
@@ -240,33 +240,33 @@ If you kill with SIGKILL, PTT may not be released!
 
 # FILES
 
-*/etc/xara/STATION.conf*
+*/etc/skipwave/STATION.conf*
 
-:   The config file of the **xara@STATION** system service. Must be readable by the
-    **xara** user (mode 0640 recommended if it contains **ui-token**).
+:   The config file of the **skipwave@STATION** system service. Must be readable by the
+    **skipwave** user (mode 0640 recommended if it contains **ui-token**).
 
-*~/.config/xara/xara.conf*
+*~/.config/skipwave/skipwave.conf*
 
-:   The config file of the **xara** user service and used when xara is run
+:   The config file of the **skipwave** user service and used when skipwave is run
     without **--config**.
 
-*/var/lib/xara/STATION/settings*
+*/var/lib/skipwave/STATION/settings*
 
-:   Settings saved from the web UI for **xara@STATION**
-    (*~/.local/state/xara/settings* for the user service). One *key* **=**
+:   Settings saved from the web UI for **skipwave@STATION**
+    (*~/.local/state/skipwave/settings* for the user service). One *key* **=**
     *value* per line, and the keys are the options without their leading
     dashes.
 
-*/var/lib/xara/STATION/ui-token*
+*/var/lib/skipwave/STATION/ui-token*
 
 :   The web UI token if **--ui-token** is not provided on the command line.
-    *~/.local/state/xara/ui-token* for the user service.
+    *~/.local/state/skipwave/ui-token* for the user service.
 
 # ENVIRONMENT
 
 **XARA_UI_TOKEN**
 
-:   The web UI token xara passes to itself when it restarts if **--ui-token**
+:   The web UI token skipwave passes to itself when it restarts if **--ui-token**
     is not provided on the command line.
 
 **STATE_DIRECTORY**
@@ -276,6 +276,6 @@ If you kill with SIGKILL, PTT may not be released!
 
 # SEE ALSO
 
-**xara-monitor**(1), **rigctld**(1), **pactl**(1), **aplay**(1)
+**skipwave-monitor**(1), **rigctld**(1), **pactl**(1), **aplay**(1)
 
-README.md and docs/keying.md in the XaraNext source
+README.md and docs/keying.md in the Skipwave source

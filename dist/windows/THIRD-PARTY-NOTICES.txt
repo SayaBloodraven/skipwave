@@ -1,8 +1,8 @@
-Third-party software in xara
-============================
+Third-party software in Skipwave
+================================
 
-xara for x86_64-pc-windows-msvc is built with the following libraries. Each keeps its own
-licence; their notices follow. xara itself is under the MIT licence (LICENSE.txt).
+Skipwave for x86_64-pc-windows-msvc is built with the following libraries. Each keeps its own
+licence; their notices follow. Skipwave itself is under the MIT licence (LICENSE.txt).
 
   ab_glyph 0.2.32  (Apache-2.0)
   ab_glyph_rasterizer 0.1.10  (Apache-2.0)

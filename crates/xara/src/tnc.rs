@@ -22,6 +22,9 @@ pub static HOST_CONNECTIONS: std::sync::atomic::AtomicUsize = std::sync::atomic:
 pub static KISS_FOLLOWS_HOST: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 pub const RESTART_DELAY: Time = 3 * SECOND / 10;
 const ALIVE_EVERY: Time = 60 * SECOND;
+/// How long the channel counts as busy after the built-in monitor last heard a frame of
+/// another station's link: longer than a link's quiet turns (IDLE exchanges 10-13 s apart).
+const LINK_HOLD: Time = 15 * SECOND;
 const HOST_INPUTS_PER_CALL: usize = 32;
 const KISS_FRAMES_PER_CALL: usize = 16;
 
@@ -52,6 +55,15 @@ pub struct Tnc<M: Modem> {
     deferred_mycall: Option<Result<Vec<String>, Invalid>>,
     saved_retries: u32,
     busy: bool,
+    /// BUSY is held until then while the monitor follows another station's link, so a host
+    /// does not beacon or call into its gaps (VarAC beaconed into CT2GXK's link on 14.105,
+    /// 2026-12-01, 2 ms after one of its frames).
+    link_heard_until: Time,
+    /// The port VarAC looks for VARA's monitor on (8350), served by this modem instead: what
+    /// a VARA monitor tells VarAC (BUSY, a BITRATE RX for every VARA frame heard from any
+    /// station, IAMALIVE), from this modem's own receiver and built-in monitor. VarAC sends
+    /// it BW500 and nothing else, and reads nothing on its data port.
+    watcher: Option<Host>,
     telemetry: Option<Telemetry>,
     tune: Option<(Tuner, Time)>,
     restart: bool,
@@ -74,6 +86,8 @@ impl<M: Modem> Tnc<M> {
             deferred_mycall: None,
             saved_retries: 0,
             busy: false,
+            link_heard_until: Time::MIN,
+            watcher: None,
             telemetry: None,
             tune: None,
             restart: false,
@@ -146,6 +160,7 @@ impl<M: Modem> Tnc<M> {
             }
         }
         self.hold_data();
+        self.serve_watcher();
         for _ in 0..HOST_INPUTS_PER_CALL {
             let Ok(i) = self.host.input.try_recv() else { break };
             match i {
@@ -188,6 +203,7 @@ impl<M: Modem> Tnc<M> {
         if now >= self.alive_at {
             self.alive_at += ALIVE_EVERY;
             self.say(Response::IAmAlive);
+            self.watch_line(&Response::IAmAlive.to_string());
         }
         if self.registered_at.is_some_and(|t| now >= t) {
             self.registered_at = None;
@@ -195,9 +211,7 @@ impl<M: Modem> Tnc<M> {
             self.say(Response::EncryptionDisabled);
         }
         self.flush();
-        if self.station.busy() != self.busy {
-            self.report_busy(self.station.busy());
-        }
+        self.update_busy(self.station.busy());
         self.limit_tune(now);
         if self.restart_at.is_some_and(|t| now >= t) {
             self.restart_at = None;
@@ -267,7 +281,16 @@ impl<M: Modem> Tnc<M> {
             Control::Left => return,
             Control::Tune(true) => ("tune on".to_string(), self.start_tune(Tuner::Ui(client))),
             Control::Tune(false) => ("tune off".to_string(), self.stop_tune()),
-            Control::Drive(db) => (format!("drive {} dB", self.set_drive(db)), true),
+            Control::Drive(db) => {
+                let before = self.station.options().drive_db;
+                let now = self.set_drive(db);
+                if now == before {
+                    // A slider sends its value again while held: nothing changed, nothing to log.
+                    self.emit(|| Event::Control { what: format!("drive {now} dB"), ok: true });
+                    return;
+                }
+                (format!("drive {now} dB"), true)
+            }
             Control::Abort => {
                 self.stop_tune();
                 self.station.abort();
@@ -313,6 +336,27 @@ impl<M: Modem> Tnc<M> {
 
     /// Publishes what the built-in monitor heard: on the console and log, and on the web page.
     pub fn monitor(&mut self, d: crate::monitor::live::Drained) {
+        use crate::monitor::record::Record;
+        for h in &d.lines {
+            match h.line.rec {
+                Record::Header { .. } | Record::Ctrl { .. } | Record::Data { .. } | Record::Payload { .. } => {
+                    self.link_heard_until = self.station.now() + LINK_HOLD;
+                }
+                Record::LinkEnd { .. } => self.link_heard_until = Time::MIN,
+                _ => {}
+            }
+        }
+        self.update_busy(self.station.busy());
+        for h in &d.lines {
+            if let Record::Data { level, frames, .. } = &h.line.rec {
+                let heard = frames.contains('+') || frames.contains('z');
+                let level = xara_phy::hf::level::Record::new(*level).filter(|_| heard);
+                if let Some(r) = level {
+                    let bps = h.bw.level(r).net_bps().round() as u32;
+                    self.watch_line(&Response::Bitrate { level: r.get(), bps, tx: false }.to_string());
+                }
+            }
+        }
         for h in d.lines {
             let text = h.line.text.trim_start();
             self.echo(&format!("monitor {}: {text}", h.bw.hz()));
@@ -328,6 +372,8 @@ impl<M: Modem> Tnc<M> {
         // Other stations' frames, as VARA draws everything it hears; in a link, only the
         // link's own frames are drawn.
         if let Some((bw, s)) = d.seen.filter(|_| self.station.idle()) {
+            // Labelled with the signal's bandwidth: a 500 Hz beacon the 2300 Hz decoder drew is 500.
+            let bw = s.bw.unwrap_or(bw);
             let from = match s.call {
                 Some(c) => format!("{} · {c}", bw.hz()),
                 None => bw.hz().to_string(),
@@ -387,8 +433,52 @@ impl<M: Modem> Tnc<M> {
         t.event(self.station.now(), Event::Host(r));
     }
 
+    /// The channel is busy when the modem hears a signal on it, or, while idle, when the
+    /// monitor is following another station's link.
+    fn update_busy(&mut self, signal: bool) {
+        let on = signal || (self.station.idle() && self.station.now() < self.link_heard_until);
+        if on != self.busy {
+            self.report_busy(on);
+        }
+    }
+
+    /// Serves VarAC's monitor port from this modem (see `watcher`).
+    pub fn set_watcher(&mut self, h: Host) {
+        self.watcher = Some(h);
+    }
+
+    fn watch_line(&self, s: &str) {
+        if let Some(w) = &self.watcher {
+            w.line(s);
+        }
+    }
+
+    /// Answers what VarAC sends the monitor port: OK to everything (it sends BW500), the
+    /// version when asked; its data port carries nothing either way.
+    fn serve_watcher(&mut self) {
+        let Some(w) = &self.watcher else { return };
+        let mut answers = Vec::new();
+        for _ in 0..HOST_INPUTS_PER_CALL {
+            let Ok(i) = w.input.try_recv() else { break };
+            match i {
+                Input::Command(Command::Version) => answers.push(Response::Version(M::VERSION).to_string()),
+                Input::Command(c) => {
+                    self.echo(&format!("> monitor port {c:?}"));
+                    answers.push(Response::Ok.to_string());
+                }
+                Input::Wrong(_) => answers.push(Response::Wrong.to_string()),
+                Input::Connected => answers.push(Response::Busy(self.busy).to_string()),
+                Input::Data(_) | Input::Closed => {}
+            }
+        }
+        for a in answers {
+            self.watch_line(&a);
+        }
+    }
+
     fn report_busy(&mut self, on: bool) {
         self.busy = on;
+        self.watch_line(&Response::Busy(on).to_string());
         self.say(Response::Busy(on));
     }
 
@@ -563,11 +653,7 @@ impl<M: Modem> Tnc<M> {
                         self.say(Response::Ptt(on))
                     }
                 }
-                Report::Busy(on) => {
-                    if on != self.busy {
-                        self.report_busy(on);
-                    }
-                }
+                Report::Busy(on) => self.update_busy(on),
                 Report::UnencryptedLink => self.say(Response::UnencryptedLink),
                 Report::Line(l) => self.say(Response::Line(l)),
                 Report::Kiss(cmd, data) => {
@@ -585,6 +671,9 @@ impl<M: Modem> Tnc<M> {
                         t.update(|s| s.modulation = Some(modulation));
                     }
                     self.say(Response::Bitrate { level, bps, tx });
+                    if !tx {
+                        self.watch_line(&Response::Bitrate { level, bps, tx }.to_string());
+                    }
                 }
                 Report::Host(HostEvent::Data(d)) => {
                     self.log_data("<", &d);

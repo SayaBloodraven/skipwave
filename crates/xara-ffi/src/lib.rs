@@ -63,7 +63,7 @@ pub fn start(args: Vec<String>) -> Option<XaraModem> {
     let stop = Arc::new(AtomicBool::new(false));
     let s = stop.clone();
     let thread = thread::Builder::new()
-        .name("xara".into())
+        .name("skipwave".into())
         .spawn(move || {
             let code = xara::daemon::run_embedded(&args, &s);
             RUNNING.store(false, Ordering::SeqCst);

@@ -128,8 +128,8 @@ impl Keying {
         let at = |p: &Path, e: std::io::Error| format!("{}: {e}", p.display());
         std::fs::create_dir_all(dir).map_err(|e| at(dir, e))?;
         let info = format!(
-            "# xara named keying. Anyone can rebuild these tables with:\n\
-             #   xara-keygen --name \"{name}\" --out DIR\n\
+            "# Skipwave named keying. Anyone can rebuild these tables with:\n\
+             #   skipwave-keygen --name \"{name}\" --out DIR\n\
              name = {name}\n\
              kind = fm\n\
              generator = {}\n\

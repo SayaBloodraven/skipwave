@@ -67,6 +67,8 @@ struct Out {
     calls: HashMap<u32, String>,
     /// The latest transmission any decoder read, for the constellation display.
     seen: Option<(Bandwidth, Seen)>,
+    /// The stations heard naming themselves, kept across restarts.
+    known: super::known::Known,
 }
 
 /// Whether `s` looks like an amateur call: letters and digits, a digit inside, a letter last.
@@ -160,6 +162,7 @@ impl Out {
             Record::Cq { call: Some(c), .. } | Record::Header { call: c, .. } => {
                 let c = c.to_ascii_uppercase();
                 self.learn(&c);
+                self.known.note(&c, None);
                 // The SSID is part of the hashed call; the plain call may be in use too.
                 if let Some((base, _)) = c.split_once('-') {
                     self.learn(base);
@@ -259,6 +262,7 @@ impl Out {
         if let Record::Kiss { cmd, data, .. } = &l.rec {
             if let Some(b) = varac_beacon(*cmd, data) {
                 self.learn(&b.call);
+                self.known.note(&b.call, Some(&b.grid));
                 l.text = format!("VarAC beacon {} {}   ({})", b.call, b.grid, l.text.trim());
                 self.heard.note_station(l.t, b.call, "beacon", None);
             }
@@ -302,7 +306,24 @@ pub fn bandwidths(modem: Bandwidth) -> Vec<Bandwidth> {
 impl LiveMonitor {
     /// Starts one decoder per bandwidth. The keying must already be selected.
     pub fn start(bws: &[Bandwidth], opts: &MonitorOpts) -> std::io::Result<Self> {
-        let out = Arc::new(Mutex::new(Out::default()));
+        Self::start_with(bws, opts, super::known::Known::none())
+    }
+
+    /// Like `start`, naming stations from `known` from the first line, and adding to it every
+    /// station heard naming itself.
+    pub fn start_with(bws: &[Bandwidth], opts: &MonitorOpts, known: super::known::Known) -> std::io::Result<Self> {
+        let mut opts = opts.clone();
+        opts.names.extend(known.calls().map(str::to_string));
+        let opts = &opts;
+        let mut first = Out { known, ..Out::default() };
+        let calls: Vec<String> = first.known.calls().map(str::to_string).collect();
+        for c in &calls {
+            first.learn(c);
+            if let Some((base, _)) = c.split_once('-') {
+                first.learn(base);
+            }
+        }
+        let out = Arc::new(Mutex::new(first));
         let (mut feeds, mut workers) = (Vec::new(), Vec::new());
         for &bw in bws {
             let (tx, rx) = sync_channel(QUEUE);
@@ -349,6 +370,7 @@ impl LiveMonitor {
         let mut o = lock(&self.out);
         let heard = std::mem::take(&mut o.heard_changed).then(|| o.heard.json());
         let d = Drained { lines: o.lines.drain(..).collect(), heard, dropped_ms: self.dropped, seen: o.seen.take() };
+        o.known.save(false);
         drop(o);
         self.dropped = 0;
         d
@@ -365,6 +387,7 @@ impl Drop for LiveMonitor {
         for w in self.workers.drain(..) {
             let _ = w.join();
         }
+        lock(&self.out).known.save(true);
     }
 }
 
@@ -574,5 +597,17 @@ mod tests {
         let d = m.drain();
         assert!(d.dropped_ms > 0 || d.lines.is_empty());
         assert_eq!(m.drain().dropped_ms, 0);
+    }
+
+    /// A station heard naming itself in an earlier session names its hash from the start.
+    #[test]
+    fn stations_known_from_earlier_sessions_are_named_at_once() {
+        let mut known = crate::monitor::known::Known::none();
+        known.note("KQ4WUH", Some("FM05JL"));
+        known.note("FM4TI-4", None);
+        let m = LiveMonitor::start_with(&[Bandwidth::Hz500], &MonitorOpts::default(), known).unwrap();
+        let (h, t) = (call_hash(b"KQ4WUH"), call_hash(b"FM4TI"));
+        let o = lock(&m.out);
+        assert_eq!(o.named(&format!("link #{h:06X} -> #{t:06X} ended")), "link KQ4WUH -> FM4TI ended");
     }
 }

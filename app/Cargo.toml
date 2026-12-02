@@ -1,20 +1,24 @@
 # The desktop app: the same Rust modem as the `xara` command, linked in through
 # crates/xara-ffi, with a window. Linux and Windows. After the NR5P fork's Linux app.
 [package]
-name = "xara-app"
-version = "1.3.1"
+name = "skipwave-app"
+version = "1.4.0"
 edition = "2024"
 rust-version = "1.85"
 publish = false
 license = "MIT"
-description = "xara with a window: the VARA-compatible modem, its settings, status, received text and log"
+description = "Skipwave with a window: the VARA-compatible modem, its settings, status, received text and log"
 
 # Not part of the root workspace: this folder builds on its own, into its own target/.
 [workspace]
 
 [[bin]]
-name = "xara-app"
+name = "skipwave-app"
 path = "src/main.rs"
+
+[features]
+# ASIO beside the usual Windows audio (needs LLVM to build; a build with it is GPLv3).
+asio = ["xara/asio"]
 
 [dependencies]
 xara-ffi = { path = "../crates/xara-ffi" }
@@ -27,7 +31,7 @@ open = "5"
 [target.'cfg(windows)'.dependencies]
 serialport = { version = "4.10", default-features = false }
 
-# The icon built into xara-app.exe (build.rs).
+# The icon built into skipwave-app.exe (build.rs).
 [target.'cfg(windows)'.build-dependencies]
 winresource = "0.1"
 

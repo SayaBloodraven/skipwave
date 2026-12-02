@@ -16,7 +16,7 @@ fn free_port() -> u16 {
 }
 
 fn monitor() -> Command {
-    let mut c = Command::new(env!("CARGO_BIN_EXE_xara-monitor"));
+    let mut c = Command::new(env!("CARGO_BIN_EXE_skipwave-monitor"));
     c.env("PULSE_SERVER", "unix:/nonexistent/xara-test").env_remove("STATE_DIRECTORY");
     c
 }

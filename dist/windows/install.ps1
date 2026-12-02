@@ -1,23 +1,26 @@
-# Installs xara for the current user. Two ways to run it:
+# Installs Skipwave for the current user. Two ways to run it:
 #
-# - from the ready-built zip: install.cmd (or this script) next to xara.exe copies the
+# - from the ready-built zip: install.cmd (or this script) next to skipwave.exe copies the
 #   programs into place; nothing is built
-# - from the source: dist\windows\install.cmd (or this script) builds xara and the app
+# - from the source: dist\windows\install.cmd (or this script) builds Skipwave and the app
 #   first, which needs Rust; pass -NoBuild to install what is already built
 #
 # Either way:
-# - xara.exe, xara-monitor.exe, xara-keygen.exe and the app, xara-app.exe, go to
-#   %LOCALAPPDATA%\Programs\xara, which is added to your PATH (open a new Command Prompt
-#   afterwards); a Start menu entry "xara" opens the app
-# - %APPDATA%\xara\xara.conf is created from xara.conf.example if you have none; xara reads
-#   it on every start, so edit it there. An existing one is never touched.
+# - skipwave.exe, skipwave-monitor.exe, skipwave-keygen.exe and the app, skipwave-app.exe, go
+#   to C:\Skipwave (as VARA goes to C:\VARA), which is added to your PATH (open a new Command
+#   Prompt afterwards); a Start menu entry "Skipwave" opens the app
+# - %APPDATA%\skipwave\skipwave.conf is created from skipwave.conf.example if you have no
+#   settings; Skipwave reads it on every start, so edit it there. An existing one is never
+#   touched, and settings from xara (%APPDATA%\xara) are copied over when Skipwave first runs.
+# - Skipwave was xara: an installed xara (%LOCALAPPDATA%\Programs\xara) is removed, with its
+#   Start menu entry and PATH entry. Its settings stay.
 #
 # -NoPath leaves your PATH alone.
 param([switch]$NoBuild, [switch]$NoPath)
 $ErrorActionPreference = 'Stop'
 
-$exes = 'xara.exe', 'xara-monitor.exe', 'xara-keygen.exe'
-$ready = Test-Path (Join-Path $PSScriptRoot 'xara.exe')
+$exes = 'skipwave.exe', 'skipwave-monitor.exe', 'skipwave-keygen.exe'
+$ready = Test-Path (Join-Path $PSScriptRoot 'skipwave.exe')
 if ($ready) {
     $from = $PSScriptRoot
     $appFrom = $PSScriptRoot
@@ -39,12 +42,14 @@ if ($ready) {
     $appFrom = Join-Path $root 'app\target\release'
 }
 
-$bin = Join-Path $env:LOCALAPPDATA 'Programs\xara'
-# Windows cannot replace a running program: refuse only if the installed copy is the one running.
-$running = Get-Process -Name 'xara', 'xara-monitor', 'xara-app' -ErrorAction SilentlyContinue |
-    Where-Object { $_.Path -and $_.Path.StartsWith($bin + '\', [StringComparison]::OrdinalIgnoreCase) }
+$bin = Join-Path $env:SystemDrive 'Skipwave'
+$oldBin = Join-Path $env:LOCALAPPDATA 'Programs\xara'
+# Windows cannot replace a running program: refuse only if an installed copy is the one running.
+$running = Get-Process -Name 'skipwave', 'skipwave-monitor', 'skipwave-app', 'xara', 'xara-monitor', 'xara-app' -ErrorAction SilentlyContinue |
+    Where-Object { $_.Path -and ($_.Path.StartsWith($bin + '\', [StringComparison]::OrdinalIgnoreCase) -or
+        $_.Path.StartsWith($oldBin + '\', [StringComparison]::OrdinalIgnoreCase)) }
 if ($running) {
-    throw "xara is running: close it first (the app's window, VarAC if it started it, or Ctrl-C in the console), then install again"
+    throw "Skipwave (or xara) is running: close it first (the app's window, VarAC if it started it, or Ctrl-C in the console), then install again"
 }
 
 function Install-Program($src, $dest) {
@@ -52,7 +57,7 @@ function Install-Program($src, $dest) {
         Copy-Item $src $dest -Force
     } catch [System.IO.IOException], [System.UnauthorizedAccessException] {
         # A running copy we could not see above (e.g. started as administrator) holds the file.
-        throw "could not replace ${dest}: is xara running? Close it, then install again"
+        throw "could not replace ${dest}: is Skipwave running? Close it, then install again"
     }
     # Files from a downloaded zip carry a "came from the internet" mark; this copy is installed on purpose.
     Unblock-File $dest -ErrorAction SilentlyContinue
@@ -62,41 +67,55 @@ New-Item -ItemType Directory -Force $bin | Out-Null
 foreach ($exe in $exes) {
     Install-Program (Join-Path $from $exe) (Join-Path $bin $exe)
 }
-$app = Join-Path $bin 'xara-app.exe'
-$appSrc = Join-Path $appFrom 'xara-app.exe'
+$programs = [Environment]::GetFolderPath('Programs')
+$app = Join-Path $bin 'skipwave-app.exe'
+$appSrc = Join-Path $appFrom 'skipwave-app.exe'
 if (Test-Path $appSrc) {
     Install-Program $appSrc $app
-    $menu = Join-Path ([Environment]::GetFolderPath('Programs')) 'xara.lnk'
     $shell = New-Object -ComObject WScript.Shell
-    $link = $shell.CreateShortcut($menu)
+    $link = $shell.CreateShortcut((Join-Path $programs 'Skipwave.lnk'))
     $link.TargetPath = $app
     $link.WorkingDirectory = $bin
-    $link.Description = 'xara, the VARA-compatible modem'
+    $link.Description = 'Skipwave, the VARA-compatible modem'
     $link.Save()
 } else {
-    Write-Warning "no xara-app.exe in ${appFrom}: installed the console programs only"
+    Write-Warning "no skipwave-app.exe in ${appFrom}: installed the console programs only"
 }
-Write-Host "installed xara to $bin"
+Write-Host "installed Skipwave to $bin"
 if (Test-Path $app) {
-    Write-Host "the app: $app (Start menu: xara)"
+    Write-Host "the app: $app (Start menu: Skipwave)"
 }
 
-if (-not $NoPath) {
-    $path = [Environment]::GetEnvironmentVariable('Path', 'User')
-    if ($null -eq $path) { $path = '' }
-    if (-not (($path -split ';') -contains $bin)) {
-        [Environment]::SetEnvironmentVariable('Path', ($path.TrimEnd(';') + ";$bin").TrimStart(';'), 'User')
-        Write-Host "added $bin to your PATH (open a new Command Prompt to use it)"
-    }
+# xara, as installed before the rename.
+if (Test-Path $oldBin) {
+    Remove-Item $oldBin -Recurse -Force
+    Write-Host "removed xara from $oldBin (Skipwave replaces it; point VarAC at $app)"
+}
+foreach ($old in (Join-Path $programs 'xara.lnk'), (Join-Path ([Environment]::GetFolderPath('Desktop')) 'xara.lnk')) {
+    if (Test-Path $old) { Remove-Item $old -Force }
 }
 
-$conf = Join-Path $env:APPDATA 'xara'
-New-Item -ItemType Directory -Force $conf | Out-Null
-$file = Join-Path $conf 'xara.conf'
-if (-not (Test-Path $file)) {
-    Copy-Item (Join-Path $PSScriptRoot 'xara.conf.example') $file
-    Write-Host "created $file"
-    Write-Host "next: open the app (Start menu: xara), or for the console set your call and sound devices in it (xara --list-devices shows them)"
-} else {
+$path = [Environment]::GetEnvironmentVariable('Path', 'User')
+if ($null -eq $path) { $path = '' }
+$parts = @($path -split ';' | Where-Object { $_ -and $_ -ne $oldBin })
+if (-not $NoPath -and -not ($parts -contains $bin)) {
+    $parts += $bin
+    Write-Host "added $bin to your PATH (open a new Command Prompt to use it)"
+}
+$newPath = $parts -join ';'
+if ($newPath -ne $path.TrimEnd(';')) {
+    [Environment]::SetEnvironmentVariable('Path', $newPath, 'User')
+}
+
+$conf = Join-Path $env:APPDATA 'skipwave'
+$file = Join-Path $conf 'skipwave.conf'
+if (Test-Path $file) {
     Write-Host "kept your $file"
+} elseif (Test-Path (Join-Path $env:APPDATA 'xara\xara.conf')) {
+    Write-Host "your xara settings are copied to $conf when Skipwave first runs"
+} else {
+    New-Item -ItemType Directory -Force $conf | Out-Null
+    Copy-Item (Join-Path $PSScriptRoot 'skipwave.conf.example') $file
+    Write-Host "created $file"
+    Write-Host "next: open the app (Start menu: Skipwave), or for the console set your call and sound devices in it (skipwave --list-devices shows them)"
 }

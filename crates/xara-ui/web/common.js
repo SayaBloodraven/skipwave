@@ -3,12 +3,18 @@
 const $ = (id) => document.getElementById(id);
 const FLOOR = -60;
 let meterFloor = -Infinity;
+// VARA's VU meter reads receive audio about 17.3 dB above its RMS level in dBFS (measured side by
+// side with VARA HF 4.9.3), yellow below -34.5, green to -4.5, red above (where its label flickers between colours). The RX meters use its scale
+// and zones, so a level set by either modem reads the same in the other.
+const VU_OFFSET = 17.3, VU_MIN = -50, VU_MAX = 10;
 
+const minus = (db) => (db < 0 ? `\u2212${-db}` : db > 0 ? `+${db}` : "0");
 for (const el of document.querySelectorAll(".scale")) {
-  el.replaceChildren(...[0, 1, 2, 3, 4].map((i) => {
+  const vu = el.classList.contains("vu");
+  const ticks = vu ? [-50, -40, -30, -20, -10, 0, 10] : [-60, -45, -30, -15, 0];
+  el.replaceChildren(...ticks.map((db, i) => {
     const s = document.createElement("span");
-    const db = FLOOR * (4 - i) / 4;
-    s.textContent = db ? `\u2212${-db}` : "0 dBFS";
+    s.textContent = minus(db) + (i < ticks.length - 1 ? "" : vu ? " VARA" : " dBFS");
     return s;
   }));
 }
@@ -88,10 +94,13 @@ function waterfallPage(key, message) {
   return { conn, wf };
 }
 
-function meter(id) {
+// A level meter; with vu, on VARA's scale (see VU_OFFSET), else in dBFS.
+function meter(id, vu = false) {
   const el = $(id);
+  const [lo, hi, shift] = vu ? [VU_MIN, VU_MAX, VU_OFFSET] : [FLOOR, 0, 0];
+  if (vu) el.title = "On VARA's scale (dBFS + 17.3): aim for the green, about -20; red is too hot";
   const hold = { db: FLOOR, at: 0 };
-  const pct = (db) => Math.max(0, Math.min(100, (db - FLOOR) / -FLOOR * 100));
+  const pct = (db) => Math.max(0, Math.min(100, (db + shift - lo) / (hi - lo) * 100));
   return (m) => {
     el.querySelector(".fill").style.clipPath = `inset(0 ${100 - pct(m.rms)}% 0 0)`;
     const now = performance.now();
@@ -100,7 +109,8 @@ function meter(id) {
       hold.at = now;
     }
     el.querySelector(".hold").style.left = `calc(${pct(hold.db)}% - 2px)`;
-    el.querySelector(".val").textContent = m.rms <= meterFloor ? "-" : `${m.rms.toFixed(1)} dB`;
+    el.querySelector(".val").textContent =
+      m.rms <= meterFloor ? "-" : vu ? `${minus(Math.round(m.rms + shift))} dB` : `${m.rms.toFixed(1)} dB`;
   };
 }
 

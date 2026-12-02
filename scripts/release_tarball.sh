@@ -4,10 +4,10 @@ ref=${1:-HEAD}
 root=$(git rev-parse --show-toplevel)
 out=$(mkdir -p "${2:-$root/target/dist}" && cd "${2:-$root/target/dist}" && pwd)
 ver=$(git -C "$root" show "$ref:Cargo.toml" | sed -n 's/^version = "\(.*\)"$/\1/p;T;q')
-name=xara-$ver
-# The source package unpacks into a directory called xara, the layout the
-# EmComm Tools installer and others expect.
-top=xara
+name=skipwave-$ver
+# The source package unpacks into a directory called skipwave (xara before the rename;
+# the EmComm Tools installer and others expected that layout).
+top=skipwave
 mtime=$(git -C "$root" log -1 --format=%ct "$ref")
 stage=$out/stage
 rm -rf "$stage" && mkdir -p "$stage"

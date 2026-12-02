@@ -212,7 +212,7 @@ fn unregistered_link_stays_at_level_4() {
     l.run_until(600.0, |l| l.st[1].rx().len() >= 5000);
     check(&l, &l.st[1].rx(), &payload(5000, 1));
     assert_eq!(l.st[0].sent[..6], ["c26f0", "L4x1", "c54f1", "c54f0", "c49f0", "L4x1"]);
-    assert_eq!(l.st[1].sent[..5], ["c18f1", "c49f2", "c49f2", "c50f2", "c14f2"]);
+    assert_eq!(l.st[1].sent[..5], ["c18f1", "c49f0", "c49f0", "c50f0", "c14f0"]);
     assert_eq!(l.st[0].levels().into_iter().max(), Some(4));
 }
 

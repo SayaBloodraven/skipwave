@@ -18,6 +18,6 @@ pub fn set_log(f: fn(fmt::Arguments)) {
 fn say(args: fmt::Arguments) {
     match LOG.get() {
         Some(f) => f(args),
-        None => eprintln!("xara: {args}"),
+        None => eprintln!("skipwave: {args}"),
     }
 }

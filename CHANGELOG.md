@@ -1,5 +1,88 @@
 # Changelog
 
+## Skipwave 1.4.0
+
+- HF 2300/2750 links to VARA Winlink gateways connect: the session header
+  asks for replies in F0, as VARA's does, and the wait for the gateway's
+  answer is sized for that F0 reply, so Skipwave no longer sends a REQ over
+  the gateway's BREAK. First link with W6IDS (RMS Trimode) at 2300 Hz on
+  2026-12-02. With PTT keyed by the client over CAT (VarAC, Winlink
+  Express), keep PTT lead at 0 ms, as VARA keys: with a lead of 0.3 to 1 s
+  the gateway never took the header
+- XaraNext is now Skipwave, so it is not mistaken for xara or for VARA. The
+  programs are `skipwave`, `skipwave-monitor`, `skipwave-keygen` and the app
+  `skipwave-app`; the settings file is `skipwave.conf` in a `skipwave` folder
+  (`%APPDATA%\skipwave`, `~/.config/skipwave`), and the app's and the web UI's
+  state in `%LOCALAPPDATA%\skipwave` (`~/.local/state/skipwave`). The first
+  time Skipwave runs it copies the settings from the `xara` folders, and
+  points a `state-dir` in them at the new folder; the old folders are left as
+  they were. Options, config contents, ports and what VARA clients see are
+  unchanged, as are keyings (`xara-keying.txt`), recordings and the `XARA_`
+  environment variables. The code's crates keep xara's names
+- Windows: `skipwave-1.4.0-setup.exe` and the zip install to
+  `C:\Skipwave`, as VARA goes to `C:\VARA`, and remove an installed xara (its
+  folder, Start menu entry and PATH entry); the setup program replaces xara's
+  entry in Settings > Apps. Point VarAC at `skipwave-app.exe`
+- a received data frame that says it is the last of its transmission is handed
+  on as soon as it decodes. Until now the receiver watched the air after each
+  frame for a second one, and signals there (other stations on a busy
+  frequency, noise on a weak link) held a frame decoded right back a whole
+  frame's length, 5.3 s at 500 Hz level 1, past the sender's request for an
+  answer, so it was answered as missed and sent again (seen on a weak link with
+  ZS4WW on 14.105, and likely the AK6ST link's NACKed frames that decoded)
+- Windows: ASIO beside the usual audio (`--audio asio`, the `asio` build
+  feature; the app's "Use ASIO", which then lists only ASIO devices, one for
+  both directions). One driver for capture and playback, channel 1, 48 kHz,
+  the driver's own buffer size, sample formats 16/24/32-bit and float.
+  Listing the devices reads their names only; no driver is loaded. Built
+  through asio-sys with Steinberg's ASIO SDK 2.3.4 under GPLv3 (building needs
+  LLVM): the Windows zip and setup made with it are GPLv3, carry
+  COPYING-GPL3.txt and the ASIO notices, and the source zip carries the SDK.
+  Skipwave's own code stays MIT. Not yet tried with a live ASIO stream
+- the monitor keeps every station heard naming itself (CQs, callers' session
+  headers, VarAC beacons with their grid squares) in `heard-calls.txt` in the
+  state folder, across restarts, and names answering stations' `#hash`es from
+  it from the start; the list grows with every session. Only calls stations
+  send of themselves are kept
+- BUSY stays on while the built-in monitor follows another station's link,
+  through the link's quiet turns, until the link ends or 15 s after its last
+  frame, so VarAC does not beacon or call into it (it beaconed into CT2GXK's
+  link on 14.105, 2 ms after one of its frames); only while idle
+- VarAC's VARA monitor without a second VARA: `--vara-monitor-port 8350` (the
+  app's "Answer VarAC's VARA monitor") has the modem answer VarAC's monitor
+  port as VARA's monitor does (recorded between VarAC and VARA 4.9.3's
+  monitor): OK to its BW500, BUSY, a `BITRATE … RX` line for every VARA frame
+  heard from any station (the built-in monitor's), IAMALIVE, nothing on the
+  data port. VarAC's monitor path points at `skipwave-monitor.exe`, which,
+  started with no arguments by a program (VarAC), only waits for it to quit,
+  or for the main Skipwave to close (VarAC's "Disconnect modem" closes the
+  main modem and leaves its monitor running)
+- the app's TX drive slider sends only a new value while it is dragged, and
+  saves it once let go; the modem logs a drive change only when the drive
+  changes (dragging once logged the same "ui drive" line over and over, and
+  saved the settings on every repaint)
+- the monitor times a link from its earliest frame to its latest: a link once
+  "ended after -10.0 s" when its frames arrived out of order
+- the constellation box labels a beacon, CQ or KISS frame 500 Hz, its real
+  bandwidth, when the monitor's 2300 Hz decoder drew it (it read "2300")
+- the receiver's noise floor leaves out silence from the radio: an SDR that
+  mutes its receiver while this station transmits (ZeusSDR, with its resume
+  delay) put it near zero, and then plain noise after every weak frame looked
+  like a second frame, holding each one back a whole frame's length and
+  answering it as missed (K7QB's text at 500 Hz level 1, 5.3 s a frame)
+- the RX meter in the app, the web UI and the monitor page reads on VARA's
+  scale, with VARA's zones (yellow below -34.5, green to -4.5, red above): VARA's
+  VU meter reads the same audio about 17.3 dB above its RMS level in dBFS,
+  measured side by side with VARA HF 4.9.3. The app's meter says whether the
+  level is good, low or too hot. Until now the meter showed dBFS with no zones,
+  so a level VARA called too hot looked fine
+- credits: the README, the Windows README, the setup program's first page,
+  `--help` and the app's Settings tab name xara by x0rro, the NR5P fork, and
+  VARA by EA5HVK (and that Skipwave is not made or endorsed by him)
+- Linux and macOS: the systemd units, sysusers, udev rule, launchd agent, man
+  pages and release files are renamed to match (not tested on those systems
+  after the rename)
+
 ## XaraNext 1.3.1
 
 - Windows: a setup program, `xara-1.3.1-setup.exe`, beside the zip. It

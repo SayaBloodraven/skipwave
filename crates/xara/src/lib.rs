@@ -11,8 +11,11 @@ mod hid;
 mod hidraw;
 pub mod keying;
 pub mod monitor;
+#[cfg(windows)]
+pub mod parent;
 pub mod ptt;
 pub mod record;
+pub mod rename;
 pub mod resample;
 pub mod rxtext;
 pub mod signals;

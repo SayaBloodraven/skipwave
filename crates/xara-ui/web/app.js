@@ -37,7 +37,7 @@ $("mon-detail").addEventListener("change", (e) => {
   pref.set("xara.monitor_detail", String(monDetail));
   mlog.render();
 });
-const rx = meter("rx"), tx = meter("tx");
+const rx = meter("rx", true), tx = meter("tx");
 
 $("verbosity").value = String(verbosity);
 $("verbosity").addEventListener("change", (e) => {

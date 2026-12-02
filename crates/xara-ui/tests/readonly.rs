@@ -13,7 +13,7 @@ use common::ws::{eventually, masked, message, open, replayed, server_frame, unti
 
 const INFO: Info = Info { version: "test", mode: "hf", span_hz: 3000 };
 const PAGES: Pages = Pages {
-    name: "xara-monitor",
+    name: "skipwave-monitor",
     index: "<title>monitor</title><script src=\"app.js\"></script>",
     app: "// monitor app",
     style: "body{}",
@@ -48,7 +48,7 @@ fn serves_its_own_pages_events_and_status() {
         assert!(r.starts_with("HTTP/1.1 200") && r.contains(&format!("Content-Type: {kind}")), "{path}: {r}");
     }
     let bad = get(addr, "GET / HTTP/1.1\r\nHost: evil.example");
-    assert!(bad.starts_with("HTTP/1.1 403") && bad.contains("start xara-monitor with --ui-host"), "{bad}");
+    assert!(bad.starts_with("HTTP/1.1 403") && bad.contains("start skipwave-monitor with --ui-host"), "{bad}");
     p.event(r#"{"t":"ctrl","ts":1}"#.into());
     let (mut ws, hello) = replayed(addr, 1);
     assert_eq!(

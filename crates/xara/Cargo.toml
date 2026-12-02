@@ -7,7 +7,21 @@ publish.workspace = true
 license.workspace = true
 readme = "README.md"
 repository.workspace = true
-description = "A VARA-compatible HF/FM modem and passive monitor for Linux, FreeBSD, macOS and Windows."
+description = "Skipwave: a VARA-compatible HF/FM modem and passive monitor for Linux, FreeBSD, macOS and Windows."
+# The programs are named for Skipwave; the crates keep xara's names.
+autobins = false
+
+[[bin]]
+name = "skipwave"
+path = "src/main.rs"
+
+[[bin]]
+name = "skipwave-monitor"
+path = "src/bin/xara-monitor.rs"
+
+[[bin]]
+name = "skipwave-keygen"
+path = "src/bin/xara-keygen.rs"
 
 [dependencies]
 xara-phy.workspace = true
@@ -24,6 +38,9 @@ windows.workspace = true
 serialport.workspace = true
 hidapi.workspace = true
 windows-sys.workspace = true
+# ASIO (the asio feature): Steinberg's ASIO SDK, under GPLv3, through asio-sys (which fetches the SDK); building it needs
+# LLVM (libclang). A build with it is distributed under GPLv3.
+asio-sys = { version = "0.2.6", optional = true }
 
 [dev-dependencies]
 xara-testkit.workspace = true
@@ -34,5 +51,6 @@ pulse = []
 alsa = ["dep:alsa-sys"]
 registered = []
 trusdx = []
+asio = ["dep:asio-sys"]
 fixed-turbo = ["xara-phy/fixed-turbo"]
 float-turbo = ["xara-phy/float-turbo"]

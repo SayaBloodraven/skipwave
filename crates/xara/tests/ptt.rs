@@ -389,7 +389,7 @@ fn run(bin: &str, args: &[&str]) -> (i32, String, String) {
 }
 
 fn xara(args: &[&str]) -> (i32, String) {
-    let (c, _, e) = run(env!("CARGO_BIN_EXE_xara"), args);
+    let (c, _, e) = run(env!("CARGO_BIN_EXE_skipwave"), args);
     (c, e)
 }
 
@@ -616,12 +616,12 @@ fn muting_also_clears_the_lead_delay() {
 }
 
 fn monitor(args: &[&str]) -> (i32, String, String) {
-    run(env!("CARGO_BIN_EXE_xara-monitor"), args)
+    run(env!("CARGO_BIN_EXE_skipwave-monitor"), args)
 }
 
 #[test]
 fn help_and_version_exit_cleanly() {
-    for (bin, name) in [(env!("CARGO_BIN_EXE_xara"), "xara"), (env!("CARGO_BIN_EXE_xara-monitor"), "xara-monitor")] {
+    for (bin, name) in [(env!("CARGO_BIN_EXE_skipwave"), "skipwave"), (env!("CARGO_BIN_EXE_skipwave-monitor"), "skipwave-monitor")] {
         let (c, out, _) = run(bin, &["--help"]);
         assert_eq!(c, 0);
         assert!(out.starts_with(&format!("usage: {name} ")));
@@ -658,8 +658,8 @@ fn parsed(src: &str) -> Vec<String> {
 fn help_lists_exactly_the_parsed_options() {
     let ui = parsed(include_str!("../src/cli.rs"));
     for (bin, src) in [
-        (env!("CARGO_BIN_EXE_xara"), include_str!("../src/main.rs")),
-        (env!("CARGO_BIN_EXE_xara-monitor"), include_str!("../src/bin/xara-monitor.rs")),
+        (env!("CARGO_BIN_EXE_skipwave"), include_str!("../src/main.rs")),
+        (env!("CARGO_BIN_EXE_skipwave-monitor"), include_str!("../src/bin/xara-monitor.rs")),
     ] {
         let (_, help, _) = run(bin, &["--help"]);
         let shown = listed(&help);

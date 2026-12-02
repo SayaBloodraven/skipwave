@@ -108,11 +108,11 @@ pub fn supervise() -> i32 {
     let exe = match std::env::current_exe() {
         Ok(e) => e,
         Err(e) => {
-            eprintln!("xara: {e}");
+            eprintln!("skipwave: {e}");
             return 1;
         }
     };
-    let job = Job::new().map_err(|e| eprintln!("xara: job object: {e}")).ok();
+    let job = Job::new().map_err(|e| eprintln!("skipwave: job object: {e}")).ok();
     let handoff = std::env::temp_dir().join(format!("xara-handoff-{}.txt", std::process::id()));
     let args: Vec<OsString> = std::env::args_os().skip(1).collect();
     let mut carry: Vec<(String, String)> = Vec::new();
@@ -126,7 +126,7 @@ pub fn supervise() -> i32 {
         let mut child = match c.spawn() {
             Ok(ch) => ch,
             Err(e) => {
-                eprintln!("xara: starting the modem: {e}");
+                eprintln!("skipwave: starting the modem: {e}");
                 return 1;
             }
         };
@@ -136,7 +136,7 @@ pub fn supervise() -> i32 {
         let status = match child.wait() {
             Ok(s) => s,
             Err(e) => {
-                eprintln!("xara: {e}");
+                eprintln!("skipwave: {e}");
                 return 1;
             }
         };

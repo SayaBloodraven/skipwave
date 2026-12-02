@@ -391,3 +391,96 @@ fn tune_while_calling_only_sets_the_drive() {
     assert!(!lab.tnc[0].station().tuning());
     assert_eq!(lab.tnc[0].station().options().drive_db, -7.0);
 }
+
+/// While the built-in monitor follows another station's link, the channel stays BUSY for
+/// the host through the link's quiet turns, so a host does not beacon or call into them
+/// (VarAC beaconed into CT2GXK's link on 14.105, 2026-12-01, 2 ms after one of its
+/// frames); the link's end releases it.
+#[test]
+fn another_stations_link_holds_busy_until_it_ends() {
+    use xara::monitor::live::{Drained, Heard1};
+    use xara::monitor::record::Record;
+    use xara::monitor::Line;
+    let mut lab = Lab::new(1);
+    let c = lab.attach(0);
+    lab.settle();
+    let n = c.since(0).len();
+    let line = |rec| Heard1 { bw: Bandwidth::Hz500, line: Line { t: 0.0, text: String::new(), rec } };
+    let data = Record::Data { level: 4, frames: "[+]".into(), sn: Some(-6.0), afc: 0.0, sender: None };
+    lab.tnc[0].monitor(Drained { lines: vec![line(data)], ..Drained::default() });
+    lab.settle();
+    assert_eq!(c.since(n), ["BUSY ON"], "another station's link frame");
+    // Quiet for ten seconds, as between a link's turns: still busy.
+    lab.run_until(10.0, |_| false);
+    assert_eq!(c.since(n), ["BUSY ON"], "still busy between the link's turns");
+    let end = Record::LinkEnd { caller: "CT2GXK".into(), answerer: "#95844D".into(), why: "QRT".into(), secs: 644.0, bytes: [21, 8, 0] };
+    lab.tnc[0].monitor(Drained { lines: vec![line(end)], ..Drained::default() });
+    lab.settle();
+    assert_eq!(c.since(n), ["BUSY ON", "BUSY OFF"], "the link's end frees the channel");
+    // Without an end, the hold runs out on its own.
+    let data = Record::Data { level: 4, frames: "[+]".into(), sn: Some(-6.0), afc: 0.0, sender: None };
+    lab.tnc[0].monitor(Drained { lines: vec![line(data)], ..Drained::default() });
+    lab.settle();
+    lab.run_until(20.0, |_| false);
+    assert_eq!(c.since(n), ["BUSY ON", "BUSY OFF", "BUSY ON", "BUSY OFF"], "the hold runs out after 15 s");
+}
+
+/// Reads what a port sends, line by line, on its own thread.
+fn lines_from(s: std::net::TcpStream) -> std::sync::Arc<std::sync::Mutex<Vec<String>>> {
+    use std::io::Read;
+    let lines = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let (out, mut r) = (lines.clone(), s);
+    std::thread::spawn(move || {
+        let (mut buf, mut cur) = ([0u8; 1024], Vec::new());
+        while let Ok(n @ 1..) = r.read(&mut buf) {
+            for &b in &buf[..n] {
+                if b == b'\r' {
+                    out.lock().unwrap().push(String::from_utf8_lossy(&cur).into_owned());
+                    cur.clear();
+                } else {
+                    cur.push(b);
+                }
+            }
+        }
+    });
+    lines
+}
+
+/// VarAC's monitor port answered by the modem itself, as VARA's monitor answers it (recorded
+/// between VarAC and VARA 4.9.3's monitor, 2026-12-02): OK to BW500, BUSY, a BITRATE RX line
+/// for every VARA frame heard from any station, IAMALIVE every minute, nothing on data.
+#[test]
+fn varacs_monitor_port_is_answered_like_varas_monitor() {
+    use std::io::Write;
+    use xara::monitor::Line;
+    use xara::monitor::live::{Drained, Heard1};
+    use xara::monitor::record::Record;
+    let mut tnc = common::tnc(Bandwidth::Hz500, "XX0A");
+    let w = Host::bind("127.0.0.1", 0).unwrap();
+    let (cmd_addr, data_addr) = (w.cmd_addr, w.data_addr);
+    tnc.set_watcher(w);
+    let mut lab = Lab::with(vec![tnc]);
+    let mut cmd = std::net::TcpStream::connect(cmd_addr).unwrap();
+    let _data = std::net::TcpStream::connect(data_addr).unwrap();
+    let heard = lines_from(cmd.try_clone().unwrap());
+    lab.settle();
+    cmd.write_all(b"BW500\r").unwrap();
+    let got = |s: &str| heard.lock().unwrap().iter().any(|l| l == s);
+    assert!(lab.run_until(2.0, |_| got("OK")), "{:?}", heard.lock().unwrap());
+    // Another station's 500 Hz level 4 frame, heard by the built-in monitor.
+    let data = Record::Data { level: 4, frames: "[+]".into(), sn: Some(-6.0), afc: 0.0, sender: None };
+    let line = Heard1 { bw: Bandwidth::Hz500, line: Line { t: 0.0, text: String::new(), rec: data } };
+    lab.tnc[0].monitor(Drained { lines: vec![line], ..Drained::default() });
+    lab.settle();
+    let bitrate = |l: &String| l.starts_with("BITRATE (4)") && l.ends_with(" bps RX");
+    assert!(lab.run_until(2.0, |_| heard.lock().unwrap().iter().any(bitrate)), "{:?}", heard.lock().unwrap());
+    assert!(got("BUSY ON"), "{:?}", heard.lock().unwrap());
+    // A failed frame is not VARA traffic heard.
+    let n = heard.lock().unwrap().iter().filter(|l| l.starts_with("BITRATE")).count();
+    let bad = Record::Data { level: 4, frames: "[-]".into(), sn: None, afc: 0.0, sender: None };
+    let line = Heard1 { bw: Bandwidth::Hz500, line: Line { t: 0.0, text: String::new(), rec: bad } };
+    lab.tnc[0].monitor(Drained { lines: vec![line], ..Drained::default() });
+    lab.settle();
+    assert_eq!(heard.lock().unwrap().iter().filter(|l| l.starts_with("BITRATE")).count(), n);
+    assert!(lab.run_until(65.0, |_| got("IAMALIVE")), "{:?}", heard.lock().unwrap());
+}

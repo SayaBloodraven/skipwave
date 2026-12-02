@@ -2,7 +2,7 @@ use std::env;
 
 fn main() {
     println!("cargo::rerun-if-changed=build.rs");
-    for c in ["pulse", "alsa", "coreaudio", "wasapi", "hidraw"] {
+    for c in ["pulse", "alsa", "coreaudio", "wasapi", "hidraw", "asio"] {
         println!("cargo::rustc-check-cfg=cfg({c})");
     }
     let os = env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
@@ -16,6 +16,9 @@ fn main() {
     }
     if os == "windows" {
         println!("cargo::rustc-cfg=wasapi");
+        if env::var_os("CARGO_FEATURE_ASIO").is_some() {
+            println!("cargo::rustc-cfg=asio");
+        }
     }
     if os == "linux" || os == "freebsd" {
         println!("cargo::rustc-cfg=hidraw");

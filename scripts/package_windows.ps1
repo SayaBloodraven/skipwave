@@ -6,32 +6,47 @@
 #   powershell -ExecutionPolicy Bypass -File scripts\package_windows.ps1
 #   (or scripts\package_windows.cmd from Command Prompt)
 #
-# Writes target\dist\xara-VERSION-windows-x64.zip and xara-VERSION-src.zip, and, when Inno
+# Writes target\dist\skipwave-VERSION-windows-x64.zip and skipwave-VERSION-src.zip, and, when Inno
 # Setup 6 is installed (winget install JRSoftware.InnoSetup), the same programs as a setup
-# program, xara-VERSION-setup.exe (from dist\windows\xara.iss). The notices
+# program, skipwave-VERSION-setup.exe (from dist\windows\skipwave.iss). The notices
 # come from dist\windows\THIRD-PARTY-NOTICES.txt; after changing dependencies, regenerate it:
 #   python scripts\third_party_notices.py > dist\windows\THIRD-PARTY-NOTICES.txt
 # The C runtime is linked in statically, so the programs run without the Visual C++
 # redistributable.
+#
+# ASIO: with LLVM installed (winget install LLVM.LLVM), the programs are built with the asio
+# feature, beside the usual Windows audio. asio-sys fetches Steinberg's ASIO SDK, used under
+# GPLv3, so that build is distributed under GPLv3: the zip and setup carry COPYING-GPL3.txt and
+# the ASIO notices (dist\windows\THIRD-PARTY-NOTICES-asio.txt, regenerated with
+#   python scripts\third_party_notices.py --asio > dist\windows\THIRD-PARTY-NOTICES-asio.txt)
+# and the source zip carries the SDK it was built with. Without LLVM: no ASIO, MIT as before.
 $ErrorActionPreference = 'Stop'
 
 $root = Resolve-Path (Join-Path $PSScriptRoot '..')
 $manifest = Get-Content (Join-Path $root 'Cargo.toml') -Raw
 if ($manifest -notmatch '(?m)^version\s*=\s*"([^"]+)"') { throw "no version in Cargo.toml" }
 $version = $Matches[1]
-$name = "xara-$version-windows-x64"
+$name = "skipwave-$version-windows-x64"
+
+$llvm = @((Join-Path $env:ProgramFiles 'LLVM\bin'), $env:LIBCLANG_PATH) |
+    Where-Object { $_ -and (Test-Path (Join-Path $_ 'libclang.dll')) } | Select-Object -First 1
+$asio = [bool]$llvm
+if (-not $asio) { Write-Warning "LLVM is not installed: building without ASIO" }
 
 Push-Location $root
-$saved = $env:RUSTFLAGS
+$saved = $env:RUSTFLAGS, $env:LIBCLANG_PATH
 try {
     $env:RUSTFLAGS = '-C target-feature=+crt-static'
-    cargo build --release --locked --target-dir target\package
+    if ($asio) { $env:LIBCLANG_PATH = $llvm }
+    $modemFeatures = if ($asio) { @('--features', 'xara/asio') } else { @() }
+    $appFeatures = if ($asio) { @('--features', 'asio') } else { @() }
+    cargo build --release --locked --target-dir target\package @modemFeatures
     if ($LASTEXITCODE -ne 0) { throw "cargo build failed" }
     # The app is its own workspace, so its window libraries stay out of the modem's build.
-    cargo build --release --locked --manifest-path app\Cargo.toml --target-dir target\package-app
+    cargo build --release --locked --manifest-path app\Cargo.toml --target-dir target\package-app @appFeatures
     if ($LASTEXITCODE -ne 0) { throw "cargo build of the app failed" }
 } finally {
-    $env:RUSTFLAGS = $saved
+    $env:RUSTFLAGS, $env:LIBCLANG_PATH = $saved
     Pop-Location
 }
 
@@ -40,12 +55,12 @@ $stage = Join-Path $dist $name
 if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
 New-Item -ItemType Directory -Force $stage | Out-Null
 
-foreach ($exe in 'xara.exe', 'xara-monitor.exe', 'xara-keygen.exe') {
+foreach ($exe in 'skipwave.exe', 'skipwave-monitor.exe', 'skipwave-keygen.exe') {
     Copy-Item (Join-Path $root "target\package\release\$exe") $stage
 }
-Copy-Item (Join-Path $root 'target\package-app\release\xara-app.exe') $stage
+Copy-Item (Join-Path $root 'target\package-app\release\skipwave-app.exe') $stage
 $win = Join-Path $root 'dist\windows'
-foreach ($f in 'install.cmd', 'install.ps1', 'uninstall.cmd', 'uninstall.ps1', 'xara.conf.example', 'Setup-Guide.pdf') {
+foreach ($f in 'install.cmd', 'install.ps1', 'uninstall.cmd', 'uninstall.ps1', 'skipwave.conf.example', 'Setup-Guide.pdf') {
     Copy-Item (Join-Path $win $f) $stage
 }
 # Plain text for Notepad: Windows line ends.
@@ -55,7 +70,12 @@ function Copy-Text($from, $to) {
 }
 Copy-Text (Join-Path $win 'README-windows.txt') (Join-Path $stage 'README.txt')
 Copy-Text (Join-Path $root 'LICENSE') (Join-Path $stage 'LICENSE.txt')
-Copy-Text (Join-Path $win 'THIRD-PARTY-NOTICES.txt') (Join-Path $stage 'THIRD-PARTY-NOTICES.txt')
+if ($asio) {
+    Copy-Text (Join-Path $win 'THIRD-PARTY-NOTICES-asio.txt') (Join-Path $stage 'THIRD-PARTY-NOTICES.txt')
+    Copy-Text (Join-Path $win 'COPYING-GPL3.txt') (Join-Path $stage 'COPYING-GPL3.txt')
+} else {
+    Copy-Text (Join-Path $win 'THIRD-PARTY-NOTICES.txt') (Join-Path $stage 'THIRD-PARTY-NOTICES.txt')
+}
 
 $zip = Join-Path $dist "$name.zip"
 if (Test-Path $zip) { Remove-Item $zip -Force }
@@ -86,12 +106,12 @@ $iscc = @(
 ) | Where-Object { Test-Path $_ } | Select-Object -First 1
 if ($iscc) {
     # The app's build script draws the icon; take the one from this build.
-    $icon = Get-ChildItem (Join-Path $root 'target\package-app\release\build') -Filter xara.ico -Recurse |
+    $icon = Get-ChildItem (Join-Path $root 'target\package-app\release\build') -Filter skipwave.ico -Recurse |
         Sort-Object LastWriteTime -Descending | Select-Object -First 1
-    if (-not $icon) { throw "no xara.ico from the app's build" }
-    & $iscc /Q "/DVersion=$version" "/DStage=$stage" "/DIcon=$($icon.FullName)" "/DOutDir=$dist" (Join-Path $win 'xara.iss')
+    if (-not $icon) { throw "no skipwave.ico from the app's build" }
+    & $iscc /Q "/DVersion=$version" "/DStage=$stage" "/DIcon=$($icon.FullName)" "/DOutDir=$dist" (Join-Path $win 'skipwave.iss')
     if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed" }
-    $setup = Join-Path $dist "xara-$version-setup.exe"
+    $setup = Join-Path $dist "skipwave-$version-setup.exe"
     Write-Host "wrote $setup"
     Write-Host "sha256 $((Get-FileHash $setup -Algorithm SHA256).Hash.ToLower())"
 } else {
@@ -99,14 +119,30 @@ if ($iscc) {
 }
 
 # The source of what was built: the committed tree. Uncommitted changes are not in it.
-$src = Join-Path $dist "xara-$version-src.zip"
+$src = Join-Path $dist "skipwave-$version-src.zip"
 if (Test-Path $src) { Remove-Item $src -Force }
 Push-Location $root
 try {
     if (git status --porcelain) { Write-Warning "uncommitted changes: the source zip holds the last commit, not them" }
-    git archive --format=zip --prefix="xara-$version-src/" -o $src HEAD
+    git archive --format=zip --prefix="skipwave-$version-src/" -o $src HEAD
     if ($LASTEXITCODE -ne 0) { throw "git archive failed" }
 } finally {
     Pop-Location
 }
-Write-Host "wrote $src"
+if ($asio) {
+    # The ASIO SDK the programs were built with (asio-sys fetched it), so the source zip is the
+    # complete source the GPLv3 asks for. Build with it: set CPAL_ASIO_DIR to that folder.
+    $sdk = @($env:CPAL_ASIO_DIR, (Join-Path $env:TEMP 'asio_sdk')) |
+        Where-Object { $_ -and (Test-Path (Join-Path $_ 'common\asio.h')) } | Select-Object -First 1
+    if (-not $sdk) { throw "built with ASIO but its SDK was not found (CPAL_ASIO_DIR or %TEMP%\asio_sdk)" }
+    $archive = [IO.Compression.ZipFile]::Open($src, [IO.Compression.ZipArchiveMode]::Update)
+    try {
+        foreach ($f in Get-ChildItem $sdk -File -Recurse) {
+            $entry = "skipwave-$version-src/asio_sdk/" + $f.FullName.Substring($sdk.Length).TrimStart('\').Replace('\', '/')
+            [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive, $f.FullName, $entry)
+        }
+    } finally {
+        $archive.Dispose()
+    }
+}
+Write-Host "wrote $src$(if ($asio) { ' (with the ASIO SDK)' })"

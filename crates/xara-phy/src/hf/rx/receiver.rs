@@ -355,7 +355,18 @@ impl Receiver {
     }
 
     pub fn noise_floor(&self) -> f64 {
-        self.muted.quiet_blocks(&self.buf, FS3, 30).map_or(0.0, |p| percentile_sorted(&p, 5.0))
+        let Some(mut p) = self.muted.quiet_blocks(&self.buf, FS3, 30) else { return 0.0 };
+        // Silence from the radio is not the band's noise: an SDR that mutes its receiver while
+        // this station transmits, and for a moment after (ZeusSDR's resume delay), hands over
+        // blocks far quieter than any band. Counted, they put the floor near zero, and plain
+        // noise after a weak frame then looked like a second frame. Blocks 30 dB below the
+        // loud end of the window are left out.
+        let loud = p[p.len() * 9 / 10];
+        p.retain(|&v| v >= loud * 1e-3);
+        if p.len() < 4 {
+            return 0.0;
+        }
+        percentile_sorted(&p, 5.0)
     }
 
     fn continues(&self, cur: &Pending<FrameRx, Wait>, (a, b): (i64, i64)) -> bool {
@@ -464,7 +475,13 @@ impl Assemble for Receiver {
     }
 
     fn settled(&self, r: &FrameRx) -> bool {
-        r.frame.ok && self.asm.nframes == 1 && !self.confirm_end
+        // A frame marked last ends its transmission (a sender marks only its final frame so),
+        // so no second frame can follow it: hand it over now rather than watch the air after
+        // it. Energy there (other stations on a busy frequency, noise bursts on a weak link)
+        // once held such a frame back a whole frame's length, 5.3 s at 500 Hz level 1, past
+        // the sender's request for an answer, so a frame decoded correctly was answered as
+        // missed and sent again.
+        r.frame.ok && self.asm.nframes == 1 && (!self.confirm_end || ends_transmission(&r.frame.bytes))
     }
 
     fn wait(&self, record: Record, r: &FrameRx, k: Hint) -> Wait {
@@ -493,6 +510,12 @@ impl Assemble for Receiver {
         }
         self.stats.tx += 1;
     }
+}
+
+/// Does this decoded data frame say it is the last of its transmission (the control byte's
+/// last bit, which only a transmission's final frame carries)?
+fn ends_transmission(bytes: &[u8]) -> bool {
+    bytes.len() >= 3 && hf::frame::Control::from_byte(bytes[bytes.len() - 3]).1
 }
 
 fn percentile_sorted(p: &[f64], q: f64) -> f64 {

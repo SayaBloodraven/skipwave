@@ -202,7 +202,7 @@ impl Conn {
         // SAFETY: no arguments; the result is checked for null.
         let ml = NonNull::new(unsafe { pa_mainloop_new() }).ok_or_else(|| io::Error::other("pulse mainloop"))?;
         // SAFETY: ml is a live mainloop and the name is NUL-terminated; the context is freed before ml below or in Inner.
-        let ctx = NonNull::new(unsafe { pa_context_new(pa_mainloop_get_api(ml.as_ptr()), c"xara".as_ptr()) });
+        let ctx = NonNull::new(unsafe { pa_context_new(pa_mainloop_get_api(ml.as_ptr()), c"skipwave".as_ptr()) });
         let Some(ctx) = ctx else {
             // SAFETY: ml came from pa_mainloop_new and nothing else refers to it.
             unsafe { pa_mainloop_free(ml.as_ptr()) };

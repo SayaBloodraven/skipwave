@@ -1,10 +1,11 @@
-"""Writes the licence notices of the libraries built into xara for one target.
+"""Writes the licence notices of the libraries built into Skipwave for one target.
 
-    python scripts/third_party_notices.py [target] > THIRD-PARTY-NOTICES.txt
+    python scripts/third_party_notices.py [--asio] [target] > THIRD-PARTY-NOTICES.txt
 
 Lists every crate the target's build links in (normal dependencies of the workspace's
 binaries, and of the app's own workspace in app/), with its licence, where its source is published, and the text of the licence
-files it ships. Default target: x86_64-pc-windows-msvc.
+files it ships. Default target: x86_64-pc-windows-msvc. --asio: the build with ASIO (the asio
+feature, Steinberg's ASIO SDK under GPLv3), which makes the program as distributed GPLv3.
 """
 
 import json
@@ -12,18 +13,23 @@ import pathlib
 import subprocess
 import sys
 
-TARGET = sys.argv[1] if len(sys.argv) > 1 else "x86_64-pc-windows-msvc"
+ARGS = [a for a in sys.argv[1:] if a != "--asio"]
+ASIO = "--asio" in sys.argv[1:]
+TARGET = ARGS[0] if ARGS else "x86_64-pc-windows-msvc"
 LICENCE_FILES = ("LICENSE", "LICENCE", "COPYING", "NOTICE", "UNLICENSE")
 
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-MANIFESTS = (ROOT / "Cargo.toml", ROOT / "app" / "Cargo.toml")
+MANIFESTS = (
+    (ROOT / "Cargo.toml", ["--features", "xara/asio"] if ASIO else []),
+    (ROOT / "app" / "Cargo.toml", ["--features", "asio"] if ASIO else []),
+)
 
 
-def metadata(manifest):
+def metadata(manifest, features):
     out = subprocess.run(
         ["cargo", "metadata", "--format-version", "1", "--locked", "--filter-platform", TARGET,
-         "--manifest-path", str(manifest)],
+         "--manifest-path", str(manifest), *features],
         check=True,
         capture_output=True,
         text=True,
@@ -59,18 +65,26 @@ def licence_texts(pkg):
 
 def main():
     pkgs = {}
-    for manifest in MANIFESTS:
-        for p in linked(metadata(manifest)):
+    for manifest, features in MANIFESTS:
+        for p in linked(metadata(manifest, features)):
             pkgs[(p["name"], p["version"])] = p
     pkgs = [pkgs[k] for k in sorted(pkgs)]
     out = []
     w = out.append
-    w("Third-party software in xara")
-    w("============================")
+    w("Third-party software in Skipwave")
+    w("================================")
     w("")
-    w(f"xara for {TARGET} is built with the following libraries. Each keeps its own")
-    w("licence; their notices follow. xara itself is under the MIT licence (LICENSE.txt).")
+    w(f"Skipwave for {TARGET} is built with the following libraries. Each keeps its own")
+    w("licence; their notices follow. Skipwave itself is under the MIT licence (LICENSE.txt).")
     w("")
+    if ASIO:
+        w("This build includes ASIO, through asio-sys, built with Steinberg's ASIO SDK 2.3.4, which")
+        w("Steinberg licenses under its ASIO License or, alternatively, the GNU General Public")
+        w("License version 3. It is used here under the GPLv3, so this program, as distributed, is")
+        w("under the GPLv3 (COPYING-GPL3.txt). Its complete source code is in the source zip")
+        w("handed out beside it; Skipwave's own code within it remains under the MIT licence.")
+        w("ASIO is a trademark of Steinberg Media Technologies GmbH.")
+        w("")
     for p in pkgs:
         w(f"  {p['name']} {p['version']}  ({p.get('license') or 'see below'})")
     mpl = [p for p in pkgs if "MPL" in (p.get("license") or "")]
