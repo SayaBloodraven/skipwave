@@ -2,6 +2,7 @@
 //! its websocket (`/ws`), read here by a small client so the app shows the state, speed
 //! level, bitrate, S/N and levels itself, without a web view.
 
+use std::collections::VecDeque;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{SocketAddr, TcpStream};
 use std::sync::atomic::{AtomicU16, Ordering};
@@ -73,16 +74,207 @@ impl Status {
 /// The latest status and when it came; None while the web UI isn't reachable.
 pub type Latest = Arc<Mutex<Option<(Instant, Status)>>>;
 
+/// What the web UI draws beyond the status: the waterfall, the S/N history, the last
+/// constellation and the built-in monitor's stations and frames.
+pub type Feed = Arc<Mutex<Live>>;
+
+/// Rows the waterfall keeps (the web UI's canvas height).
+pub const WF_ROWS: usize = 200;
+/// The S/N history's window, as the web UI's (s).
+pub const SN_WINDOW: f64 = 300.0;
+const MONITOR_KEEP: usize = 1000;
+/// Monitor records shown at "Links, CQs, beacons"; the rest only at "Every frame".
+const MONITOR_EVENTS: [&str; 6] = ["header", "link_end", "cq", "payload", "kiss", "unproto"];
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Constellation {
+    pub ok: bool,
+    /// "bands" (FSK), "pair" (BPSK) or "grid"
+    pub shape: String,
+    pub from: String,
+    pub sn: Option<f64>,
+    /// The symbols, x and y in hundredths
+    pub points: Vec<(f32, f32)>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Heard {
+    pub name: String,
+    pub kinds: Vec<String>,
+    pub bw: String,
+    pub last: f64,
+    pub count: u64,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct MonitorLine {
+    pub ts: f64,
+    pub bw: u64,
+    pub text: String,
+    /// A link, CQ or beacon (shown at the lower detail)
+    pub event: bool,
+}
+
+#[derive(Default)]
+pub struct Live {
+    /// The modem's clock (s) at the last status
+    pub now: f64,
+    /// The audio span the waterfall shows (Hz) and the passband in it
+    pub span: f64,
+    pub passband: Option<(f64, f64)>,
+    /// Coloured rows, newest first, and a count that moves with every row
+    pub rows: VecDeque<Vec<[u8; 3]>>,
+    pub rows_seen: u64,
+    pub sn: VecDeque<(f64, f64)>,
+    pub constellation: Option<Constellation>,
+    /// None without the built-in monitor
+    pub heard: Option<Vec<Heard>>,
+    pub monitor: VecDeque<MonitorLine>,
+    row_type: Option<u8>,
+    step: f64,
+    noise: Option<f64>,
+    ptt: bool,
+}
+
+impl Live {
+    /// One text message from the web UI.
+    fn message(&mut self, v: &serde_json::Value) {
+        let n = |k: &str| v.get(k).and_then(serde_json::Value::as_f64);
+        let s = |k: &str| v.get(k).and_then(|x| x.as_str()).unwrap_or_default().to_string();
+        match v.get("t").and_then(|t| t.as_str()).unwrap_or_default() {
+            "hello" => {
+                let span = n("span").unwrap_or(0.0);
+                *self = Self { span, ..Self::default() };
+            }
+            "waterfall" => {
+                self.row_type = v.get("row").and_then(serde_json::Value::as_u64).map(|r| r as u8);
+                self.span = n("span").unwrap_or(self.span);
+                self.step = n("step").unwrap_or(0.5);
+                self.rows.clear();
+                self.noise = None;
+            }
+            "status" => {
+                self.now = n("ts").unwrap_or(self.now);
+                self.ptt = v.get("ptt").and_then(serde_json::Value::as_bool).unwrap_or(false);
+                let pb = v.get("passband").and_then(|p| p.as_array());
+                self.passband = pb.and_then(|p| Some((p.first()?.as_f64()?, p.get(1)?.as_f64()?)));
+                self.heard = v.get("heard").and_then(|h| h.as_array()).map(|list| {
+                    list.iter()
+                        .map(|h| Heard {
+                            name: h.get("name").and_then(|x| x.as_str()).unwrap_or_default().into(),
+                            kinds: h
+                                .get("kinds")
+                                .and_then(|k| k.as_array())
+                                .map(|k| k.iter().filter_map(|x| x.as_str().map(String::from)).collect())
+                                .unwrap_or_default(),
+                            bw: h.get("bw").and_then(|x| x.as_str()).unwrap_or_default().into(),
+                            last: h.get("last").and_then(serde_json::Value::as_f64).unwrap_or(0.0),
+                            count: h.get("count").and_then(serde_json::Value::as_u64).unwrap_or(0),
+                        })
+                        .collect()
+                });
+                let now = self.now;
+                while self.sn.front().is_some_and(|(t, _)| *t < now - SN_WINDOW) {
+                    self.sn.pop_front();
+                }
+            }
+            "host" if s("kind") == "sn" => {
+                if let (Some(ts), Some(sn)) = (n("ts"), n("sn")) {
+                    self.sn.push_back((ts, sn));
+                    while self.sn.front().is_some_and(|(t, _)| *t < ts - SN_WINDOW) {
+                        self.sn.pop_front();
+                    }
+                }
+            }
+            "constellation" => {
+                let p: Vec<f32> = v
+                    .get("p")
+                    .and_then(|p| p.as_array())
+                    .map(|p| p.iter().filter_map(|x| x.as_f64()).map(|x| x as f32).collect())
+                    .unwrap_or_default();
+                self.constellation = Some(Constellation {
+                    ok: v.get("ok").and_then(serde_json::Value::as_bool).unwrap_or(false),
+                    shape: s("shape"),
+                    from: s("from"),
+                    sn: n("sn"),
+                    points: p.chunks_exact(2).map(|c| (c[0], c[1])).collect(),
+                });
+            }
+            "monitor" => {
+                let kind = v.get("rec").and_then(|r| r.get("t")).and_then(|t| t.as_str()).unwrap_or_default();
+                self.monitor.push_back(MonitorLine {
+                    ts: n("ts").unwrap_or(self.now),
+                    bw: v.get("bw").and_then(serde_json::Value::as_u64).unwrap_or(0),
+                    text: s("text"),
+                    event: MONITOR_EVENTS.contains(&kind),
+                });
+                if self.monitor.len() > MONITOR_KEEP {
+                    self.monitor.pop_front();
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// One binary message: a waterfall row of levels (`step` dB each), coloured as the web
+    /// UI colours it: from 6 dB under the noise floor (its 20th percentile, smoothed) over 50 dB.
+    fn row(&mut self, b: &[u8]) {
+        if b.len() < 4 || Some(b[0]) != self.row_type {
+            return;
+        }
+        let n = usize::from(u16::from_le_bytes([b[2], b[3]])).min(b.len() - 4);
+        let v = &b[4..4 + n];
+        if n == 0 {
+            return;
+        }
+        let mut sorted = v.to_vec();
+        sorted.sort_unstable();
+        let p20 = f64::from(sorted[n / 5]);
+        let noise = self.noise.map_or(p20, |x| x * 0.95 + p20 * 0.05);
+        self.noise = Some(noise);
+        let step = if self.step > 0.0 { self.step } else { 0.5 };
+        let (lo, range) = (noise - 6.0 / step, 50.0 / step);
+        let mut row: Vec<[u8; 3]> =
+            v.iter().map(|&x| colour(((f64::from(x) - lo) / range * 255.0).round().clamp(0.0, 255.0) as u8)).collect();
+        if self.ptt {
+            for px in row.iter_mut().take(4) {
+                *px = [255, 40, 40];
+            }
+        }
+        self.rows.push_front(row);
+        self.rows.truncate(WF_ROWS);
+        self.rows_seen += 1;
+    }
+}
+
+/// The web UI's waterfall palette: black, blue, cyan, yellow, orange, white.
+fn colour(i: u8) -> [u8; 3] {
+    const STOPS: [(f32, [f32; 3]); 7] = [
+        (0.0, [0.0, 0.0, 0.0]),
+        (0.22, [0.0, 0.0, 120.0]),
+        (0.45, [0.0, 120.0, 220.0]),
+        (0.62, [0.0, 220.0, 200.0]),
+        (0.75, [240.0, 230.0, 0.0]),
+        (0.88, [255.0, 70.0, 0.0]),
+        (1.0, [255.0, 255.0, 255.0]),
+    ];
+    let x = f32::from(i) / 255.0;
+    let k = STOPS.iter().position(|(s, _)| *s >= x).unwrap_or(STOPS.len() - 1).max(1);
+    let ((x0, a), (x1, b)) = (STOPS[k - 1], STOPS[k]);
+    let f = (x - x0) / (x1 - x0);
+    [0, 1, 2].map(|c| (a[c] + (b[c] - a[c]) * f) as u8)
+}
+
 /// The web UI port the reader connects to (changed by the settings).
 pub static PORT: AtomicU16 = AtomicU16::new(8080);
 
 /// Keep reading the web UI's status, reconnecting while the modem starts and stops.
-pub fn spawn(latest: Latest, repaint: impl Fn() + Send + 'static) {
+pub fn spawn(latest: Latest, feed: Feed, repaint: impl Fn() + Send + 'static) {
     std::thread::Builder::new()
         .name("status".into())
         .spawn(move || {
             loop {
-                let _ = follow(&latest, &repaint);
+                let _ = follow(&latest, &feed, &repaint);
                 *latest.lock().unwrap_or_else(PoisonError::into_inner) = None;
                 repaint();
                 std::thread::sleep(Duration::from_secs(1));
@@ -92,7 +284,7 @@ pub fn spawn(latest: Latest, repaint: impl Fn() + Send + 'static) {
 }
 
 /// One websocket session: the upgrade, then frames until it closes.
-fn follow(latest: &Latest, repaint: &impl Fn()) -> std::io::Result<()> {
+fn follow(latest: &Latest, feed: &Feed, repaint: &impl Fn()) -> std::io::Result<()> {
     let port = PORT.load(Ordering::Relaxed);
     let addr = SocketAddr::from(([127, 0, 0, 1], port));
     let mut s = TcpStream::connect_timeout(&addr, Duration::from_millis(500))?;
@@ -114,6 +306,11 @@ fn follow(latest: &Latest, repaint: &impl Fn()) -> std::io::Result<()> {
             break;
         }
     }
+    // The waterfall rows come only when asked for (a client's frame is masked: a zero mask).
+    let ask = b"WATERFALL ON";
+    let mut f = vec![0x81, 0x80 | ask.len() as u8, 0, 0, 0, 0];
+    f.extend_from_slice(ask);
+    s.write_all(&f)?;
     let mut message = Vec::new();
     loop {
         let (fin, op, payload) = frame(&mut r)?;
@@ -122,7 +319,11 @@ fn follow(latest: &Latest, repaint: &impl Fn()) -> std::io::Result<()> {
             0 | 1 => {
                 message.extend_from_slice(&payload);
                 if fin {
-                    if let Some(st) = std::str::from_utf8(&message).ok().and_then(Status::parse) {
+                    let text = std::str::from_utf8(&message).unwrap_or_default();
+                    if let Ok(v) = serde_json::from_str::<serde_json::Value>(text) {
+                        feed.lock().unwrap_or_else(PoisonError::into_inner).message(&v);
+                    }
+                    if let Some(st) = Status::parse(text) {
                         *latest.lock().unwrap_or_else(PoisonError::into_inner) = Some((Instant::now(), st));
                         repaint();
                     }
@@ -137,6 +338,10 @@ fn follow(latest: &Latest, repaint: &impl Fn()) -> std::io::Result<()> {
                 s.write_all(&pong)?;
             }
             // binary: the waterfall rows
+            2 => {
+                feed.lock().unwrap_or_else(PoisonError::into_inner).row(&payload);
+                repaint();
+            }
             _ => {}
         }
     }
@@ -192,6 +397,38 @@ mod tests {
         assert!(s.ptt && !s.busy && !s.clip && !s.tuning);
         assert_eq!(s.drive, Some(0.0));
         assert!(Status::parse(r#"{"t":"notice","ts":0,"kind":"timed_out"}"#).is_none());
+    }
+
+    #[test]
+    fn keeps_what_the_web_ui_draws() {
+        let mut l = Live::default();
+        let msg = |l: &mut Live, m: &str| l.message(&serde_json::from_str(m).unwrap());
+        msg(&mut l, r#"{"t":"hello","span":3000}"#);
+        msg(&mut l, r#"{"t":"waterfall","row":1,"span":3000,"bins":4,"floor":-120,"step":0.5,"rate":10}"#);
+        l.row(&[1, 0, 4, 0, 10, 10, 10, 200]);
+        assert_eq!((l.rows.len(), l.rows[0].len(), l.rows_seen), (1, 4, 1));
+        assert_eq!(l.rows[0][3], [255, 255, 255]);
+        l.row(&[2, 0, 1, 0, 9]);
+        assert_eq!(l.rows.len(), 1, "another row type is not the waterfall");
+        msg(&mut l, r#"{"t":"host","ts":5,"kind":"sn","sn":7.5}"#);
+        msg(
+            &mut l,
+            r#"{"t":"constellation","ts":0,"ok":true,"shape":"grid","from":"500 · N0CALL","sn":-9.6,"p":[100,-50,0,999]}"#,
+        );
+        msg(&mut l, r#"{"t":"monitor","ts":1,"bw":500,"text":"CQ N1CALL","rec":{"t":"cq"}}"#);
+        msg(
+            &mut l,
+            r##"{"t":"status","ts":6,"ptt":false,"passband":[350,2650],"heard":[{"name":"N2CALL-9","kinds":["cq"],"first":2,"last":2,"count":1,"bw":"500"}]}"##,
+        );
+        assert_eq!(l.sn, [(5.0, 7.5)]);
+        let c = l.constellation.as_ref().unwrap();
+        assert_eq!((c.shape.as_str(), c.points.as_slice()), ("grid", &[(100.0, -50.0), (0.0, 999.0)][..]));
+        assert!(l.monitor[0].event && l.monitor[0].text == "CQ N1CALL");
+        assert_eq!(l.passband, Some((350.0, 2650.0)));
+        assert_eq!(l.heard.as_ref().unwrap()[0].name, "N2CALL-9");
+        msg(&mut l, r#"{"t":"status","ts":7,"heard":null}"#);
+        assert!(l.heard.is_none());
+        assert_eq!((colour(0), colour(255)), ([0, 0, 0], [255, 255, 255]));
     }
 
     #[test]

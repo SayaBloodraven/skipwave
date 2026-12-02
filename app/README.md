@@ -7,10 +7,11 @@ An app for the skipwave modem: the same Rust modem as the `skipwave` command, li
   linked with, speed level, bitrate, S/N, AFC, bandwidth, modulation, attempts, buffer,
   PTT / BUSY / CLIP and the RX/TX levels) and **TUNE**: a steady carrier for at most 20 s with
   the TX drive adjustable live, to set the radio's ALC (use a clear frequency or a dummy
-  load). Below that the settings: call sign, mode, TX drive, *High Speed*, audio in and out,
-  radio mode and PTT, PTT lead and tail, audio delay, ports, LAN access.
-- **Web UI**: opens skipwave's own web UI (waterfall, constellation, levels, monitor) in your
-  browser.
+  load). Below that, as the web UI draws them: the waterfall with the passband marked (hover
+  for the frequency), the S/N of every frame over the last 5 minutes, and the last data
+  frame's constellation. "Open the web UI" opens the same page in your browser.
+- **Monitor**: with *Show other stations' traffic* on, the stations heard (as what, when last,
+  how many frames) and their frames, as links, CQs and beacons or every frame; times in UTC.
 - **Received**: what the modem receives, as text. Your own links always show; with *Show
   other stations' traffic* on, so do VARA HF links, their text and CQs between other stations,
   as VARA's monitor shows them. Winlink's compressed blocks are named, not shown as noise.

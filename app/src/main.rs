@@ -31,7 +31,7 @@ use std::time::Duration;
 
 use eframe::egui::{self, Color32, RichText};
 use settings::{MODES, PTTS, Settings};
-use status::Latest;
+use status::{Feed, Latest};
 
 const LOG_LINES: usize = 5000;
 const RECEIVED_LIMIT: usize = 500_000;
@@ -177,7 +177,7 @@ fn lock(m: &Shared) -> std::sync::MutexGuard<'_, Modem> {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Tab {
     Modem,
-    WebUi,
+    Monitor,
     Received,
     Log,
     Settings,
@@ -203,6 +203,12 @@ struct App {
     hidraw: Vec<String>,
     login_item: bool,
     status: Latest,
+    /// The waterfall, S/N history, constellation and monitor, from the same feed
+    feed: Feed,
+    /// The waterfall's texture and the row count it was made at
+    wf_texture: Option<(u64, egui::TextureHandle)>,
+    /// The monitor shows every frame, not only links, CQs and beacons
+    monitor_all: bool,
 }
 
 impl App {
@@ -215,9 +221,10 @@ impl App {
             received: String::new(),
         }));
         let status: Latest = Arc::new(Mutex::new(None));
+        let feed: Feed = Arc::new(Mutex::new(status::Live::default()));
         {
             let ctx = cc.egui_ctx.clone();
-            status::spawn(status.clone(), move || ctx.request_repaint());
+            status::spawn(status.clone(), feed.clone(), move || ctx.request_repaint());
         }
         let mut app = Self {
             modem,
@@ -234,6 +241,9 @@ impl App {
             hidraw: Vec::new(),
             login_item: desktop::login_item(),
             status,
+            feed,
+            wf_texture: None,
+            monitor_all: false,
         };
         app.refresh_devices();
         app.pick_default_devices();
@@ -403,16 +413,21 @@ impl App {
                 });
                 if running {
                     self.status_panel(ui);
-                    ui.label(
-                        RichText::new(format!(
-                            "VARA command {}, data {}, KISS {}, web UI {}",
-                            s.port,
-                            s.port + 1,
-                            s.kiss_port,
-                            s.ui_port
-                        ))
-                        .weak(),
-                    );
+                    ui.horizontal(|ui| {
+                        ui.label(
+                            RichText::new(format!(
+                                "VARA command {}, data {}, KISS {}, web UI {}",
+                                s.port,
+                                s.port + 1,
+                                s.kiss_port,
+                                s.ui_port
+                            ))
+                            .weak(),
+                        );
+                        if ui.link("Open the web UI").on_hover_text("The same, in your browser").clicked() {
+                            let _ = open::that(s.web_url());
+                        }
+                    });
                 } else {
                     ui.horizontal(|ui| {
                         ui.label(RichText::new("Call sign, audio, PTT and ports are in").weak());
@@ -422,6 +437,306 @@ impl App {
                     });
                 }
             });
+            if running && self.live() {
+                self.waterfall(ui);
+                ui.add_space(6.0);
+                ui.horizontal_top(|ui| {
+                    let cst = 170.0;
+                    let chart = (ui.available_width() - cst - 24.0).max(200.0);
+                    ui.vertical(|ui| {
+                        ui.set_width(chart);
+                        ui.label(RichText::new("S/N history · last 5 min").strong());
+                        self.sn_chart(ui, chart);
+                    });
+                    ui.vertical(|ui| self.constellation(ui, cst));
+                });
+            }
+        });
+    }
+
+    /// The modem's status is coming in.
+    fn live(&self) -> bool {
+        let latest = self.status.lock().unwrap_or_else(PoisonError::into_inner);
+        latest.as_ref().is_some_and(|(t, _)| t.elapsed() < Duration::from_secs(5))
+    }
+
+    /// The waterfall, newest at the top, with the passband marked and a frequency scale.
+    fn waterfall(&mut self, ui: &mut egui::Ui) {
+        let feed = self.feed.clone();
+        let live = feed.lock().unwrap_or_else(PoisonError::into_inner);
+        let width = live.rows.front().map_or(0, Vec::len);
+        let stale = self.wf_texture.as_ref().is_none_or(|(seen, _)| *seen != live.rows_seen);
+        if width > 0 && stale {
+            let mut rgb = Vec::with_capacity(width * status::WF_ROWS * 3);
+            for y in 0..status::WF_ROWS {
+                match live.rows.get(y) {
+                    Some(r) if r.len() == width => rgb.extend(r.iter().flatten()),
+                    _ => rgb.extend(std::iter::repeat_n(0u8, width * 3)),
+                }
+            }
+            let img = egui::ColorImage::from_rgb([width, status::WF_ROWS], &rgb);
+            match &mut self.wf_texture {
+                Some((seen, t)) => {
+                    t.set(img, egui::TextureOptions::LINEAR);
+                    *seen = live.rows_seen;
+                }
+                None => {
+                    let t = ui.ctx().load_texture("waterfall", img, egui::TextureOptions::LINEAR);
+                    self.wf_texture = Some((live.rows_seen, t));
+                }
+            }
+        }
+        ui.add_space(6.0);
+        ui.label(RichText::new("Waterfall").strong());
+        let (rect, resp) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 170.0), egui::Sense::hover());
+        let p = ui.painter_at(rect);
+        p.rect_filled(rect, 2.0, Color32::BLACK);
+        if let Some((_, t)) = self.wf_texture.as_ref().filter(|_| width > 0) {
+            let uv = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
+            p.image(t.id(), rect, uv, Color32::WHITE);
+        } else {
+            p.text(
+                rect.center(),
+                egui::Align2::CENTER_CENTER,
+                "Waiting for audio…",
+                egui::FontId::proportional(13.0),
+                Color32::GRAY,
+            );
+        }
+        let span = live.span;
+        if span <= 0.0 {
+            return;
+        }
+        let x = |hz: f64| rect.left() + rect.width() * (hz / span).clamp(0.0, 1.0) as f32;
+        let band = Color32::from_rgb(90, 160, 255);
+        if let Some((lo, hi)) = live.passband {
+            for hz in [lo, hi] {
+                p.line_segment(
+                    [egui::pos2(x(hz), rect.top()), egui::pos2(x(hz), rect.bottom())],
+                    (1.0, band.gamma_multiply(0.6)),
+                );
+            }
+        }
+        if let Some(pos) = resp.hover_pos() {
+            let hz = f64::from((pos.x - rect.left()) / rect.width()) * span;
+            p.line_segment(
+                [egui::pos2(pos.x, rect.top()), egui::pos2(pos.x, rect.bottom())],
+                (1.0, Color32::from_white_alpha(90)),
+            );
+            p.text(
+                egui::pos2(pos.x + 4.0, rect.top() + 2.0),
+                egui::Align2::LEFT_TOP,
+                format!("{hz:.0} Hz"),
+                egui::FontId::monospace(12.0),
+                Color32::WHITE,
+            );
+        }
+        // The scale: a tick every 250 or 500 Hz, labelled every 500 or 1000
+        let (axis, _) = ui.allocate_exact_size(egui::vec2(rect.width(), 20.0), egui::Sense::hover());
+        let p = ui.painter_at(axis.expand2(egui::vec2(0.0, 0.0)));
+        let dim = ui.visuals().weak_text_color();
+        if let Some((lo, hi)) = live.passband {
+            p.rect_filled(
+                egui::Rect::from_x_y_ranges(x(lo)..=x(hi), axis.top()..=axis.top() + 4.0),
+                0.0,
+                band.gamma_multiply(0.45),
+            );
+        }
+        let step = if span > 4000.0 { 1000.0 } else { 500.0 };
+        let mut f = 0.0;
+        while f <= span + 0.1 {
+            let major = (f % step).abs() < 0.1;
+            let fx = x(f).round() + 0.5;
+            p.line_segment(
+                [egui::pos2(fx, axis.top()), egui::pos2(fx, axis.top() + if major { 7.0 } else { 4.0 })],
+                (1.0, dim),
+            );
+            if major {
+                let align = if f == 0.0 {
+                    egui::Align2::LEFT_TOP
+                } else if f >= span {
+                    egui::Align2::RIGHT_TOP
+                } else {
+                    egui::Align2::CENTER_TOP
+                };
+                p.text(
+                    egui::pos2(fx, axis.top() + 8.0),
+                    align,
+                    format!("{f:.0}"),
+                    egui::FontId::proportional(11.0),
+                    dim,
+                );
+            }
+            f += step / 2.0;
+        }
+    }
+
+    /// The S/N of each frame received over the last five minutes, as the web UI draws it.
+    fn sn_chart(&self, ui: &mut egui::Ui, width: f32) {
+        let live = self.feed.lock().unwrap_or_else(PoisonError::into_inner);
+        let (rect, _) = ui.allocate_exact_size(egui::vec2(width, 150.0), egui::Sense::hover());
+        let p = ui.painter_at(rect);
+        p.rect_filled(rect, 2.0, ui.visuals().extreme_bg_color);
+        let (dim, grid, accent) = (
+            ui.visuals().weak_text_color(),
+            ui.visuals().widgets.noninteractive.bg_stroke.color,
+            Color32::from_rgb(90, 160, 255),
+        );
+        let lo = live.sn.iter().map(|(_, v)| (v / 10.0).floor() * 10.0).fold(-10.0_f64, f64::min);
+        let hi = live.sn.iter().map(|(_, v)| (v / 10.0).ceil() * 10.0).fold(30.0_f64, f64::max);
+        let (left, top, bottom) = (rect.left() + 30.0, rect.top() + 6.0, rect.bottom() - 4.0);
+        let x = |ts: f64| left + (rect.right() - 4.0 - left) * (1.0 - ((live.now - ts) / status::SN_WINDOW) as f32);
+        let y = |v: f64| bottom - (bottom - top) * ((v - lo) / (hi - lo)) as f32;
+        let mut v = lo;
+        while v <= hi {
+            p.line_segment([egui::pos2(left, y(v)), egui::pos2(rect.right(), y(v))], (1.0, grid));
+            p.text(
+                egui::pos2(rect.left() + 2.0, y(v)),
+                egui::Align2::LEFT_CENTER,
+                format!("{v:.0}"),
+                egui::FontId::proportional(11.0),
+                dim,
+            );
+            v += 10.0;
+        }
+        let pts: Vec<egui::Pos2> = live.sn.iter().map(|(t, v)| egui::pos2(x(*t), y(*v))).collect();
+        if pts.len() > 1 {
+            p.add(egui::Shape::line(pts.clone(), (1.5, accent)));
+        }
+        for q in pts {
+            p.circle_filled(q, 2.5, accent);
+        }
+        if live.sn.is_empty() {
+            p.text(
+                rect.center(),
+                egui::Align2::CENTER_CENTER,
+                "No frames received yet",
+                egui::FontId::proportional(12.0),
+                dim,
+            );
+        }
+    }
+
+    /// The last data frame's symbols, drawn as VARA does: two bands for FSK, two blobs on a
+    /// diagonal for BPSK, four squares for QPSK, a grid for QAM; coloured by the frame's S/N.
+    fn constellation(&self, ui: &mut egui::Ui, size: f32) {
+        let live = self.feed.lock().unwrap_or_else(PoisonError::into_inner);
+        let c = live.constellation.as_ref();
+        ui.label(RichText::new("Constellation").strong());
+        let (rect, resp) = ui.allocate_exact_size(egui::vec2(size, size), egui::Sense::hover());
+        let p = ui.painter_at(rect);
+        p.rect_filled(rect, 2.0, ui.visuals().extreme_bg_color);
+        let shape = c.map_or("grid", |c| c.shape.as_str());
+        let line = (1.0, Color32::from_rgb(90, 160, 255).gamma_multiply(0.6));
+        let (w, h, o) = (rect.width(), rect.height(), rect.min);
+        if shape == "pair" {
+            p.line_segment([egui::pos2(o.x, o.y + h), egui::pos2(o.x + w, o.y)], line);
+        } else {
+            p.line_segment([egui::pos2(o.x, rect.center().y), egui::pos2(o.x + w, rect.center().y)], line);
+        }
+        if shape == "grid" {
+            p.line_segment([egui::pos2(rect.center().x, o.y), egui::pos2(rect.center().x, o.y + h)], line);
+        }
+        let Some(c) = c else {
+            ui.label(RichText::new("No data frame yet").weak().size(11.0));
+            return;
+        };
+        let colour = match c.sn {
+            None if c.ok => Color32::from_rgb(60, 180, 75),
+            None => Color32::from_rgb(210, 60, 60),
+            Some(sn) if sn >= -10.0 => Color32::from_rgb(60, 180, 75),
+            Some(sn) if sn >= -16.0 => Color32::from_rgb(220, 190, 40),
+            Some(_) => Color32::from_rgb(210, 60, 60),
+        };
+        const RANGE: f32 = 1.5;
+        let (sx, sy) = (if shape == "bands" { w / 2.0 * 0.96 } else { w / (2.0 * RANGE) }, h / (2.0 * RANGE));
+        let r = std::f32::consts::FRAC_1_SQRT_2 / 100.0;
+        for &(px, py) in &c.points {
+            let (px, py) = if shape == "pair" { ((px + py) * r, (py - px) * r) } else { (px / 100.0, py / 100.0) };
+            let q = egui::pos2(rect.center().x + px * sx, rect.center().y - py * sy);
+            p.rect_filled(egui::Rect::from_center_size(q, egui::vec2(2.5, 2.5)), 0.0, colour);
+        }
+        let sn = c.sn.map_or(String::new(), |v| format!(" · SN {v:+.1}"));
+        let from = if c.from.is_empty() { String::new() } else { format!("{} · ", c.from) };
+        let text = format!("{from}{}{sn}", if c.ok { "decoded" } else { "failed" });
+        resp.on_hover_text("The symbols of the last data frame received, coloured by its S/N: green, yellow, red");
+        ui.label(RichText::new(text).weak().size(11.0));
+    }
+
+    /// The built-in monitor: the stations heard, and their frames.
+    fn monitor_tab(&mut self, ui: &mut egui::Ui) {
+        let running = lock(&self.modem).running();
+        let feed = self.feed.clone();
+        let live = feed.lock().unwrap_or_else(PoisonError::into_inner);
+        let Some(heard) = live.heard.as_ref().filter(|_| running && self.live()) else {
+            ui.vertical_centered(|ui| {
+                ui.add_space(60.0);
+                if running {
+                    ui.heading("The monitor is off");
+                    ui.label("Other stations' links, CQs and beacons show here with the built-in monitor on.");
+                } else {
+                    ui.heading("Modem stopped");
+                    ui.label("Start the modem to hear other stations.");
+                }
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new("Turn it on with \"Show other stations' traffic\" in").weak());
+                    if ui.link("Settings").clicked() {
+                        self.tab = Tab::Settings;
+                    }
+                });
+            });
+            return;
+        };
+        // The modem's clock as UTC (its log's times are UTC too)
+        let unix = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64());
+        let offset = unix - live.now;
+        let utc = |ts: f64| {
+            let t = (ts + offset).max(0.0) as u64 % 86_400;
+            format!("{:02}:{:02}:{:02}", t / 3600, t / 60 % 60, t % 60)
+        };
+        ui.label(RichText::new("Stations heard").strong());
+        if heard.is_empty() {
+            note(ui, "Nobody yet: other stations' links, CQs and beacons show here.");
+        } else {
+            egui::ScrollArea::vertical().id_salt("heard").max_height(200.0).show(ui, |ui| {
+                egui::Grid::new("heard").striped(true).num_columns(4).spacing([24.0, 3.0]).show(ui, |ui| {
+                    for h in ["Station", "As", "Last (UTC)", "Frames"] {
+                        ui.label(RichText::new(h).weak());
+                    }
+                    ui.end_row();
+                    for h in heard {
+                        ui.label(RichText::new(&h.name).monospace());
+                        let bw = if h.bw.is_empty() { String::new() } else { format!(" {}", h.bw) };
+                        ui.label(format!("{}{bw}", h.kinds.join(", ")));
+                        ui.label(RichText::new(utc(h.last)).monospace());
+                        ui.label(RichText::new(h.count.to_string()).monospace());
+                        ui.end_row();
+                    }
+                });
+            });
+        }
+        ui.add_space(8.0);
+        ui.horizontal(|ui| {
+            ui.label(RichText::new("Frames").strong());
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                egui::ComboBox::from_id_salt("monitor-detail")
+                    .selected_text(if self.monitor_all { "Every frame" } else { "Links, CQs, beacons" })
+                    .show_ui(ui, |ui| {
+                        ui.selectable_value(&mut self.monitor_all, false, "Links, CQs, beacons");
+                        ui.selectable_value(&mut self.monitor_all, true, "Every frame");
+                    });
+            });
+        });
+        ui.separator();
+        egui::ScrollArea::vertical().id_salt("mlog").stick_to_bottom(true).auto_shrink(false).show(ui, |ui| {
+            for m in live.monitor.iter().filter(|m| self.monitor_all || m.event) {
+                let line = format!("{}  {:>4}  {}", utc(m.ts), m.bw, m.text);
+                let mut t = RichText::new(line).monospace().size(12.0);
+                if !m.event {
+                    t = t.weak();
+                }
+                ui.add(egui::Label::new(t).selectable(true));
+            }
         });
     }
 
@@ -597,8 +912,8 @@ impl App {
                              every line Skipwave logs, with the time. Both go to {}.",
                             if hf {
                                 "The Received tab always shows your own links. With this on it also decodes VARA HF traffic \
-                                 between other stations at 500 and 2300 Hz, like VARA's monitor; the web UI shows them in its \
-                                 Monitor box too. Answering stations show as #hash unless their call is listed, separated by \
+                                 between other stations at 500 and 2300 Hz, like VARA's monitor; the Monitor tab (and the web UI) \
+                                 lists them too. Answering stations show as #hash unless their call is listed, separated by \
                                  spaces."
                             } else {
                                 "Showing other stations' traffic is for VARA HF; FM shows your own links only."
@@ -761,27 +1076,6 @@ impl App {
         ui.add_space(4.0);
     }
 
-    fn web_tab(&mut self, ui: &mut egui::Ui) {
-        let running = lock(&self.modem).running();
-        let url = self.settings.lock().unwrap_or_else(PoisonError::into_inner).web_url();
-        ui.vertical_centered(|ui| {
-            ui.add_space(60.0);
-            if running {
-                ui.heading("The web UI");
-                ui.label("The waterfall, levels and status open in your browser.");
-                ui.add_space(10.0);
-                if ui.button(RichText::new("Open in browser").size(16.0)).clicked() {
-                    let _ = open::that(&url);
-                }
-                ui.add_space(6.0);
-                ui.hyperlink_to(&url, &url);
-            } else {
-                ui.heading("Modem stopped");
-                ui.label("Start the modem to see its waterfall and status.");
-            }
-        });
-    }
-
     fn text_tab(&mut self, ui: &mut egui::Ui, received: bool) {
         let mut m = lock(&self.modem);
         ui.horizontal(|ui| {
@@ -833,8 +1127,9 @@ fn badge(ui: &mut egui::Ui, text: &str, on: bool, color: Color32) {
 /// A caption over a value, one cell of the status grid.
 fn stat(ui: &mut egui::Ui, caption: &str, value: String) {
     ui.vertical(|ui| {
-        ui.label(RichText::new(caption).weak().size(11.0));
-        ui.label(RichText::new(value).size(15.0).monospace());
+        let one_line = |t: RichText| egui::Label::new(t).wrap_mode(egui::TextWrapMode::Extend);
+        ui.add(one_line(RichText::new(caption).weak().size(11.0)));
+        ui.add(one_line(RichText::new(value).size(15.0).monospace()));
     });
 }
 
@@ -982,7 +1277,7 @@ impl eframe::App for App {
             ui.horizontal(|ui| {
                 for (tab, label) in [
                     (Tab::Modem, "📡 Modem"),
-                    (Tab::WebUi, "〰 Web UI"),
+                    (Tab::Monitor, "〰 Monitor"),
                     (Tab::Received, "💬 Received"),
                     (Tab::Log, "☰ Log"),
                     (Tab::Settings, "⚙ Settings"),
@@ -994,7 +1289,7 @@ impl eframe::App for App {
         });
         egui::CentralPanel::default().show(ctx, |ui| match self.tab {
             Tab::Modem => self.modem_tab(ui),
-            Tab::WebUi => self.web_tab(ui),
+            Tab::Monitor => self.monitor_tab(ui),
             Tab::Received => self.text_tab(ui, true),
             Tab::Log => self.text_tab(ui, false),
             Tab::Settings => self.settings_tab(ui),
@@ -1080,7 +1375,8 @@ fn main() -> eframe::Result<()> {
         viewport: egui::ViewportBuilder::default()
             .with_title("Skipwave")
             .with_app_id("skipwave-app")
-            .with_inner_size([760.0, 760.0])
+            // (the first time; after that, as it was left)
+            .with_inner_size([740.0, 800.0])
             .with_min_inner_size([620.0, 560.0])
             .with_icon(Arc::new(icon)),
         ..Default::default()

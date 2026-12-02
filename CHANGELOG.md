@@ -2,6 +2,14 @@
 
 ## Skipwave 1.4.0
 
+- the app draws what the web UI did: the Modem tab has the waterfall (with
+  the passband and a frequency scale), the S/N history and the
+  constellation, and the new Monitor tab, in place of the Web UI tab, lists
+  the stations the built-in monitor hears and their frames. "Open the web
+  UI" beside the ports still opens the page in a browser
+- the app's window opens as big and where it was left; the first time, at
+  740 x 800. The status grid's captions no longer wrap
+
 - the app: PTT by a tone on the right channel (Digirig Lite) is a tick box
   under radio mode, "PTT by tone", instead of an entry in the PTT list;
   a saved tone choice comes over ticked. Greyed out while "Use ASIO" is
