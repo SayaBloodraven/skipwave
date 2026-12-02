@@ -296,9 +296,9 @@ impl Settings {
                 a.extend(["--monitor-call".into(), c.into()]);
             }
         }
-        if self.registered {
-            a.push("--registered".into());
-        }
+        // Always say which: skipwave also reads skipwave.conf, and a `registered`
+        // line there would otherwise win over an unticked "High Speed".
+        a.push(if self.registered { "--registered" } else { "--no-registered" }.into());
         if self.audio_latency_ms > 0 {
             a.extend(["--audio-latency-ms".into(), self.audio_latency_ms.to_string()]);
         }

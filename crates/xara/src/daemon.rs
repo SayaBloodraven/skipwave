@@ -195,6 +195,9 @@ fn take(a: &mut Args, k: &str, mut v: impl FnMut() -> Result<String, String>) ->
         "--waveform" => a.waveform = v()?.parse()?,
         #[cfg(feature = "registered")]
         "--registered" => a.registered = true,
+        // Later on the command line than skipwave.conf, so the app's unticked
+        // "High Speed" wins over a `registered` line there.
+        "--no-registered" => a.registered = false,
         #[cfg(not(feature = "registered"))]
         "--registered" => return Err("not built with registered features".into()),
         #[cfg(feature = "registered")]
@@ -1104,6 +1107,20 @@ mod tests {
         let a = parse(&all).unwrap().unwrap();
         assert_eq!((a.call.as_str(), a.radio, a.quiet, a.ui.port), ("N2CALL", true, false, Some(8080)));
         assert_eq!(a.ui.hosts, ["a.lan", "b.lan"]);
+        std::fs::remove_dir_all(p.parent().unwrap()).unwrap();
+    }
+
+    #[cfg(feature = "registered")]
+    #[test]
+    fn no_registered_on_the_command_line_beats_a_registered_config_line() {
+        let p = conf("conf-reg", "call = N1CALL\ncapture = null\nplayback = null\nregistered\n");
+        let run = |extra: &str| {
+            let (_, all) = with_config(&argv(&format!("--config {} {extra}", p.display()))).unwrap();
+            parse(&all).unwrap().unwrap().registered
+        };
+        assert!(run(""));
+        assert!(!run("--no-registered"));
+        assert!(run("--no-registered --registered"));
         std::fs::remove_dir_all(p.parent().unwrap()).unwrap();
     }
 

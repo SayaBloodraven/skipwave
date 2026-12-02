@@ -2,6 +2,9 @@
 
 ## Skipwave 1.4.0
 
+- the app's "High Speed" unticked now means unregistered even when
+  skipwave.conf has a `registered` line: the app passes the new
+  `--no-registered`, which the command line can give after the file
 - HF 2300/2750 links to VARA Winlink gateways connect: the session header
   asks for replies in F0, as VARA's does, and the wait for the gateway's
   answer is sized for that F0 reply, so Skipwave no longer sends a REQ over

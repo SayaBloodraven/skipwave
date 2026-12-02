@@ -167,6 +167,11 @@ along with KISS for applications such as Pat. See the README for full details.
 **--registered**
 :   Enable registered speeds. Off unless given.
 
+**--no-registered**
+:   Registered speeds off, even when skipwave.conf has a `registered` line
+    (the command line is read after the file). The app passes this when
+    "High Speed" is unticked.
+
 **--hf-keying-dir** *DIR*
 
 :   Directory holding the HF tables for the 2027 waveform (Binary1.dat,
