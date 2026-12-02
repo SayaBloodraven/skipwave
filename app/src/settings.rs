@@ -16,8 +16,7 @@ pub const MODES: [(&str, &str); 5] = [
 ];
 
 /// PTT methods xara has here. CM108/CM119 is by its /dev/hidraw* device on Linux and by its
-/// USB ids on Windows; the tone (Digirig Lite) needs WASAPI, so Windows only.
-#[cfg(not(windows))]
+/// USB ids on Windows. PTT by a tone (Digirig Lite) is its own tick box, `tone_ptt`.
 pub const PTTS: [(&str, &str); 5] = [
     ("vox", "VOX / CAT by the client"),
     ("rts", "Serial RTS"),
@@ -25,15 +24,9 @@ pub const PTTS: [(&str, &str); 5] = [
     ("cm108", "CM108 / CM119 GPIO"),
     ("rigctld", "rigctld (hamlib CAT)"),
 ];
-#[cfg(windows)]
-pub const PTTS: [(&str, &str); 6] = [
-    ("vox", "VOX / CAT by the client"),
-    ("rts", "Serial RTS"),
-    ("dtr", "Serial DTR"),
-    ("cm108", "CM108 / CM119 GPIO"),
-    ("rigctld", "rigctld (hamlib CAT)"),
-    ("tone", "Tone on the right channel (Digirig Lite)"),
-];
+
+/// PTT by a tone on the right channel needs WASAPI, so Windows only.
+pub const TONE_PTT: bool = cfg!(windows);
 
 /// The audio backend the app uses.
 #[cfg(not(windows))]
@@ -71,6 +64,8 @@ pub struct Settings {
     /// The CM108 / CM119 device: /dev/hidraw* on Linux, VID:PID[:GPIO] on Windows
     pub hidraw: String,
     pub rigctld: String,
+    /// PTT by a tone on the right channel (Digirig Lite) instead of `ptt`
+    pub tone_ptt: bool,
     /// The PTT tone's frequency, Hz
     pub tone_hz: u32,
     pub drive_db: f32,
@@ -111,6 +106,7 @@ impl Default for Settings {
             serial: String::new(),
             hidraw: String::new(),
             rigctld: "127.0.0.1:4532".into(),
+            tone_ptt: false,
             tone_hz: 1000,
             drive_db: -5.0,
             lead_ms: 0,
@@ -205,6 +201,10 @@ impl Settings {
             }
             None => Self::default(),
         };
+        // The tone was once a choice in the PTT list; it is a tick box now.
+        if s.ptt == "tone" {
+            (s.ptt, s.tone_ptt) = ("vox".into(), true);
+        }
         if s.ui_token.len() < 16 {
             s.ui_token = new_token();
             let _ = s.save();
@@ -235,12 +235,19 @@ impl Settings {
         MODES.iter().find(|(k, _)| *k == self.mode).map_or("HF 2300 Hz", |(_, l)| l)
     }
 
+    /// PTT by tone is chosen, and can run: it needs the usual Windows audio.
+    pub fn uses_tone_ptt(&self) -> bool {
+        TONE_PTT && self.tone_ptt && !self.uses_asio()
+    }
+
     fn ptt_option(&self) -> String {
+        if self.uses_tone_ptt() {
+            return format!("tone:{}", self.tone_hz);
+        }
         match self.ptt.as_str() {
             "rts" | "dtr" => format!("{}:{}", self.ptt, self.serial),
             "cm108" => format!("cm108:{}", self.hidraw),
             "rigctld" => format!("rigctld:{}", self.rigctld),
-            "tone" => format!("tone:{}", self.tone_hz),
             _ => "vox".into(),
         }
     }
@@ -390,7 +397,9 @@ mod tests {
         }
         let off = Settings { asio: false, ..s }.arguments();
         let has = |pair: [&str; 2]| off.windows(2).any(|w| w[0] == pair[0] && w[1] == pair[1]);
-        assert!(has(["--audio", AUDIO]) && has(["--capture", "VBMatrix Out 1"]) && has(["--playback", "VBMatrix In 1"]));
+        assert!(
+            has(["--audio", AUDIO]) && has(["--capture", "VBMatrix Out 1"]) && has(["--playback", "VBMatrix In 1"])
+        );
     }
 
     #[test]
@@ -410,7 +419,11 @@ mod tests {
         assert!(has(["--ptt", "rts:/dev/ttyUSB1"]) && has(["--port", "8300"]) && has(["--addr", "127.0.0.1"]));
         let cm = Settings { ptt: "cm108".into(), hidraw: "/dev/hidraw0".into(), ..s.clone() };
         assert!(cm.arguments().windows(2).any(|w| w[0] == "--ptt" && w[1] == "cm108:/dev/hidraw0"));
-        let tone = Settings { ptt: "tone".into(), ..s.clone() };
-        assert!(tone.arguments().windows(2).any(|w| w[0] == "--ptt" && w[1] == "tone:1000"));
+        let tone = Settings { tone_ptt: true, ..s.clone() };
+        let toned = |s: &Settings| s.arguments().windows(2).any(|w| w[0] == "--ptt" && w[1] == "tone:1000");
+        assert_eq!(toned(&tone), TONE_PTT);
+        // The tone needs the usual Windows audio: with ASIO the PTT list's choice applies.
+        let asio = Settings { asio: true, asio_device: "VASIO".into(), ..tone.clone() };
+        assert_eq!(toned(&asio), TONE_PTT && !asio_built());
     }
 }

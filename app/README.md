@@ -72,7 +72,11 @@ nothing reaches a transmitter:
   Linux by their `/dev/hidraw*` device (readable and writable by you: a udev rule, see
   `dist/udev`), on Windows by their USB ids, VID:PID[:GPIO] in hex.
 - **rigctld**: hamlib's rigctld keys the radio over CAT (default 127.0.0.1:4532).
-- **Tone (Windows)**: the Digirig Lite: a tone on the right channel keys the radio while the
-  modem plays on the left.
+- **PTT by tone (Windows)**: a tick box under radio mode, for the Digirig Lite: a tone on the
+  right channel keys the radio while the modem plays on the left. It replaces the PTT list's
+  choice while ticked, and needs the usual Windows audio (not ASIO).
+
+With **VOX / CAT by the client**, keep **PTT lead** at 0 ms, as VARA keys: with a lead of 0.3 to
+1 s, Winlink gateways at 2300 and 2750 Hz never took the session header.
 
 On Linux your user needs access to serial ports (the `dialout` group on most distributions).

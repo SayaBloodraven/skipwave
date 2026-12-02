@@ -499,8 +499,22 @@ impl App {
                             s.playback = outs.first().map(|(n, _)| n.clone()).unwrap_or_default();
                         }
                     }
+                    if s.radio && settings::TONE_PTT {
+                        let tick = ui.add_enabled(
+                            !s.uses_asio(),
+                            egui::Checkbox::new(&mut s.tone_ptt, "PTT by tone: a tone on the right channel keys the radio (Digirig Lite)"),
+                        );
+                        if s.uses_asio() {
+                            tick.on_disabled_hover_text("PTT by tone needs the usual Windows audio: untick Use ASIO");
+                        }
+                    }
                     if s.radio {
                         egui::Grid::new("ptt").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
+                            if s.uses_tone_ptt() {
+                                ui.label("Tone");
+                                ui.add(egui::DragValue::new(&mut s.tone_hz).range(300..=20000).speed(10).suffix(" Hz"));
+                                ui.end_row();
+                            } else {
                             ui.label("PTT");
                             combo(ui, "ptt", &mut s.ptt, &PTTS);
                             ui.end_row();
@@ -517,11 +531,6 @@ impl App {
                                     ui.add(egui::TextEdit::singleline(&mut s.hidraw).hint_text("0D8C:0012").desired_width(140.0));
                                     ui.end_row();
                                 }
-                                "tone" => {
-                                    ui.label("Tone");
-                                    ui.add(egui::DragValue::new(&mut s.tone_hz).range(300..=20000).speed(10).suffix(" Hz"));
-                                    ui.end_row();
-                                }
                                 "cm108" => {
                                     ui.label("HID device");
                                     let devs: Vec<_> = self.hidraw.iter().map(|p| (p.clone(), p.clone())).collect();
@@ -535,6 +544,7 @@ impl App {
                                     ui.end_row();
                                 }
                                 _ => {}
+                            }
                             }
                             ui.label("PTT lead");
                             ui.add(egui::DragValue::new(&mut s.lead_ms).range(0..=1000).speed(10).suffix(" ms"));

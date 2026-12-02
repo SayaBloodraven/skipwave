@@ -14,8 +14,7 @@ GmbH.
 
 Setup-Guide.pdf walks through it all for VarAC users, step by step: a radio
 with its own USB sound card and CAT, or an SDR (such as a Hermes Lite 2) through
-virtual audio, the timing settings, and troubleshooting. (It still calls the
-programs by their old name, xara.)
+virtual audio, the timing settings, and troubleshooting.
 
 
 Credits
@@ -124,7 +123,8 @@ Skipwave can use ASIO too, skipping the Windows virtual cable's buffering (about
 3. Lower "Audio delay" by what the virtual cable added (try 50 ms less).
 
 Untick it to go back to the usual Windows audio devices, which are kept. PTT
-by tone (Digirig Lite) needs the usual audio. From the console:
+by tone (Digirig Lite) needs the usual audio: the app's "PTT by tone" tick
+box is greyed out while "Use ASIO" is ticked. From the console:
 skipwave --audio asio --capture "VB-Matrix VASIO-64B" --playback "VB-Matrix
 VASIO-64B", and skipwave --list-devices --audio asio lists the ASIO devices.
 
@@ -151,7 +151,8 @@ The console program
 
    A piece of a device name is enough if only one device has it.
 
-3. PTT, pick one (the app's PTT list offers the same):
+3. PTT, pick one (the app's PTT list offers the same; the tone is the app's
+   "PTT by tone" tick box):
 
        ptt = vox              your logging/chat program keys the radio over its
                               own CAT (VarAC "PTT: CAT", Winlink Express...):
@@ -205,8 +206,12 @@ Good to know
 
 - Windows has to let Skipwave use the microphone: Settings > Privacy &
   security > Microphone > "Let desktop apps access your microphone".
-- With SDR software or an audio mixer between Skipwave and the radio, see
-  "audio-latency-ms" and "ptt-lead-ms" in skipwave.conf.
+- With SDR software or an audio mixer between Skipwave and the radio, set the
+  audio delay ("audio-latency-ms" in skipwave.conf).
+- PTT lead: keep it at 0 ms when your program keys the radio over CAT (VarAC,
+  Winlink Express: "VOX / CAT by the client"), as VARA does. With a lead of
+  0.3 to 1 s, Winlink gateways at 2300 and 2750 Hz answered the call but never
+  took Skipwave's session header.
 - "registered" in skipwave.conf turns on VARA's higher speeds: use it only if
   you hold a VARA licence.
 - More options: skipwave --help

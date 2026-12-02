@@ -2,6 +2,11 @@
 
 ## Skipwave 1.4.0
 
+- the app: PTT by a tone on the right channel (Digirig Lite) is a tick box
+  under radio mode, "PTT by tone", instead of an entry in the PTT list;
+  a saved tone choice comes over ticked. Greyed out while "Use ASIO" is
+  ticked, since the tone needs the usual Windows audio
+- docs: keep PTT lead at 0 ms when the client keys over CAT
 - the app's "High Speed" unticked now means unregistered even when
   skipwave.conf has a `registered` line: the app passes the new
   `--no-registered`, which the command line can give after the file
