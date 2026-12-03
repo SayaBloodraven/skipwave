@@ -158,6 +158,10 @@ pub trait Modem {
     fn set_bw(&mut self, bw: Bw) -> bool;
     fn set_p2p(&mut self, on: bool);
     fn set_kiss_rx(&mut self, on: bool);
+    /// The HF bandwidth in use (None for FM)
+    fn hf_bandwidth(&self) -> Option<xara_phy::hf::level::Bandwidth> {
+        None
+    }
 
     fn drain(&mut self) {
         let now = self.now();

@@ -288,19 +288,15 @@ pub struct Drained {
 
 pub struct LiveMonitor {
     feeds: Vec<(Bandwidth, SyncSender<Vec<f64>>)>,
-    workers: Vec<JoinHandle<()>>,
+    workers: Vec<(Bandwidth, JoinHandle<()>)>,
+    /// Decoders told to stop, still reading out what they were sent
+    stopping: Vec<JoinHandle<()>>,
+    opts: MonitorOpts,
     out: Arc<Mutex<Out>>,
     batch: Vec<f64>,
+    /// Samples handed out so far: a decoder started later counts its times from here
+    sent: u64,
     dropped: u64,
-}
-
-/// The bandwidths to decode for a modem at `modem`.
-pub fn bandwidths(modem: Bandwidth) -> Vec<Bandwidth> {
-    let mut v = vec![Bandwidth::Hz500, Bandwidth::Hz2300];
-    if modem == Bandwidth::Hz2750 {
-        v.push(Bandwidth::Hz2750);
-    }
-    v
 }
 
 impl LiveMonitor {
@@ -314,7 +310,6 @@ impl LiveMonitor {
     pub fn start_with(bws: &[Bandwidth], opts: &MonitorOpts, known: super::known::Known) -> std::io::Result<Self> {
         let mut opts = opts.clone();
         opts.names.extend(known.calls().map(str::to_string));
-        let opts = &opts;
         let mut first = Out { known, ..Out::default() };
         let calls: Vec<String> = first.known.calls().map(str::to_string).collect();
         for c in &calls {
@@ -323,16 +318,50 @@ impl LiveMonitor {
                 first.learn(base);
             }
         }
-        let out = Arc::new(Mutex::new(first));
-        let (mut feeds, mut workers) = (Vec::new(), Vec::new());
-        for &bw in bws {
-            let (tx, rx) = sync_channel(QUEUE);
-            let (m, o) = (Monitor::new(bw, opts), out.clone());
-            let w = thread::Builder::new().name(format!("monitor-{}", bw.hz())).spawn(move || decode(m, &rx, &o))?;
-            feeds.push((bw, tx));
-            workers.push(w);
+        let mut m = Self {
+            feeds: Vec::new(),
+            workers: Vec::new(),
+            stopping: Vec::new(),
+            opts,
+            out: Arc::new(Mutex::new(first)),
+            batch: Vec::with_capacity(BATCH),
+            sent: 0,
+            dropped: 0,
+        };
+        m.follow(bws)?;
+        Ok(m)
+    }
+
+    /// Decodes `bws` from now on: starts the decoders missing, stops the others. Each costs
+    /// a core's worth of searching on a busy band, so the modem runs only the one in use.
+    /// Returns whether anything changed.
+    pub fn follow(&mut self, bws: &[Bandwidth]) -> std::io::Result<bool> {
+        self.stopping.retain(|w| !w.is_finished());
+        if self.bandwidths() == bws {
+            return Ok(false);
         }
-        Ok(Self { feeds, workers, out, batch: Vec::with_capacity(BATCH), dropped: 0 })
+        let mut i = 0;
+        while i < self.feeds.len() {
+            if bws.contains(&self.feeds[i].0) {
+                i += 1;
+            } else {
+                // Its queue closes with the sender; it finishes what it holds and exits
+                self.feeds.remove(i);
+                self.stopping.push(self.workers.remove(i).1);
+            }
+        }
+        let t0 = self.sent as f64 / f64::from(RATE);
+        for &bw in bws {
+            if self.feeds.iter().any(|f| f.0 == bw) {
+                continue;
+            }
+            let (tx, rx) = sync_channel(QUEUE);
+            let (m, o) = (Monitor::new(bw, &self.opts), self.out.clone());
+            let w = thread::Builder::new().name(format!("monitor-{}", bw.hz())).spawn(move || decode(m, &rx, &o, t0))?;
+            self.feeds.push((bw, tx));
+            self.workers.push((bw, w));
+        }
+        Ok(true)
     }
 
     /// Hands the decoders a block of the modem's capture; never blocks.
@@ -342,6 +371,7 @@ impl LiveMonitor {
             return;
         }
         let b = std::mem::replace(&mut self.batch, Vec::with_capacity(BATCH));
+        self.sent += b.len() as u64;
         let mut late = false;
         for (_, tx) in &self.feeds {
             if let Err(TrySendError::Full(_)) = tx.try_send(b.clone()) {
@@ -361,6 +391,7 @@ impl LiveMonitor {
             return;
         }
         let b = std::mem::replace(&mut self.batch, Vec::with_capacity(BATCH));
+        self.sent += b.len() as u64;
         for (_, tx) in &self.feeds {
             let _ = tx.send(b.clone());
         }
@@ -384,14 +415,15 @@ impl LiveMonitor {
 impl Drop for LiveMonitor {
     fn drop(&mut self) {
         self.feeds.clear();
-        for w in self.workers.drain(..) {
+        for w in self.workers.drain(..).map(|w| w.1).chain(self.stopping.drain(..)) {
             let _ = w.join();
         }
         lock(&self.out).known.save(true);
     }
 }
 
-fn decode(mut m: Monitor, rx: &Receiver<Vec<f64>>, out: &Mutex<Out>) {
+/// Runs one decoder, started `t0` seconds into the modem's audio.
+fn decode(mut m: Monitor, rx: &Receiver<Vec<f64>>, out: &Mutex<Out>, t0: f64) {
     let bw = m.bw;
     for x in rx {
         for c in x.chunks(BLOCK) {
@@ -401,7 +433,8 @@ fn decode(mut m: Monitor, rx: &Receiver<Vec<f64>>, out: &Mutex<Out>) {
         if let Some(s) = m.seen.take() {
             o.get_or_insert_with(|| lock(out)).seen = Some((bw, s));
         }
-        while let Some(l) = m.pop() {
+        while let Some(mut l) = m.pop() {
+            l.t += t0;
             o.get_or_insert_with(|| lock(out)).take(bw, l);
         }
     }
@@ -579,9 +612,21 @@ mod tests {
     }
 
     #[test]
-    fn bandwidths_follow_the_modem() {
-        assert_eq!(bandwidths(Bandwidth::Hz2300), [Bandwidth::Hz500, Bandwidth::Hz2300]);
-        assert_eq!(bandwidths(Bandwidth::Hz2750), [Bandwidth::Hz500, Bandwidth::Hz2300, Bandwidth::Hz2750]);
+    fn the_decoders_follow_the_bandwidth_in_use() {
+        let opts = MonitorOpts { blind: false, ..MonitorOpts::default() };
+        let mut m = LiveMonitor::start(&[Bandwidth::Hz2300], &opts).unwrap();
+        assert_eq!(m.bandwidths(), [Bandwidth::Hz2300]);
+        for _ in 0..BATCH / BLOCK * 3 {
+            m.feed_waiting(&[0.0; BLOCK]);
+        }
+        assert!(!m.follow(&[Bandwidth::Hz2300]).unwrap());
+        assert!(m.follow(&[Bandwidth::Hz500]).unwrap());
+        assert_eq!(m.bandwidths(), [Bandwidth::Hz500]);
+        assert_eq!(m.workers.len(), 1);
+        assert_eq!(m.sent, 3 * BATCH as u64);
+        assert!(m.follow(&[Bandwidth::Hz500, Bandwidth::Hz2750]).unwrap());
+        assert_eq!(m.bandwidths(), [Bandwidth::Hz500, Bandwidth::Hz2750]);
+        drop(m);
     }
 
     #[test]

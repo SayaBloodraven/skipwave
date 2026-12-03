@@ -632,7 +632,9 @@ fn serve<M: Modem>(
     };
     let mut monitor = match a.monitor {
         true => {
-            let bws = live::bandwidths(a.bw);
+            // The bandwidth in use only, followed below: each decoder costs a core's worth of
+            // searching on a busy band
+            let bws = [tnc.monitor_bw().unwrap_or(a.bw)];
             let mut calls = vec![a.call.clone()];
             calls.extend(a.monitor_calls.iter().cloned());
             let opts = MonitorOpts { calls, ..MonitorOpts::default() };
@@ -655,6 +657,13 @@ fn serve<M: Modem>(
             tnc.set_tx_latency(b.total(), b.lag());
         }
         if let Some(m) = &mut monitor {
+            if let Some(bw) = tnc.monitor_bw() {
+                match m.follow(&[bw]) {
+                    Ok(true) => say!("monitor: now listening at {} Hz", bw.hz()),
+                    Ok(false) => {}
+                    Err(e) => say!("monitor: cannot start the {} Hz decoder: {e}", bw.hz()),
+                }
+            }
             m.feed(x);
             let d = m.drain();
             if d.dropped_ms > 0 && behind.elapsed() >= MONITOR_BEHIND_EVERY {

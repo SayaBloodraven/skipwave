@@ -6,7 +6,7 @@ mod common;
 use common::air::{self, BLOCK, payload};
 use std::time::{Duration, Instant};
 use xara::monitor::MonitorOpts;
-use xara::monitor::live::{Drained, LiveMonitor, bandwidths};
+use xara::monitor::live::{Drained, LiveMonitor};
 use xara::monitor::record::Record;
 use xara::station::hf::Station;
 use xara::station::{Modem, Options, Report};
@@ -24,8 +24,7 @@ fn the_built_in_monitor_follows_a_500_hz_link() {
     };
     let st = [Station::new(cfg("N0CALL", 3), Options::default()), Station::new(cfg("N1CALL", 5), Options::default())];
     let mut link = air::Air::pair(st, [2400; 2], 0.002, |r| !matches!(r, Report::Host(HostEvent::Connected { .. })));
-    let bws = bandwidths(Bandwidth::Hz2300);
-    assert_eq!(bws, [Bandwidth::Hz500, Bandwidth::Hz2300]);
+    let bws = [Bandwidth::Hz500, Bandwidth::Hz2300];
     let mut mon = LiveMonitor::start(&bws, &MonitorOpts::default()).unwrap();
 
     link.st[0].connect("N0CALL", "N1CALL", &[]);
@@ -170,7 +169,7 @@ fn a_wide_beacon_is_not_a_narrow_link() {
     let cfg = |call: &str, seed| Config { seed, ..Config::new(Bandwidth::Hz2300, call) };
     let st = [Station::new(cfg("N0CALL", 3), Options::default()), Station::new(cfg("N1CALL", 5), Options::default())];
     let mut link = air::Air::pair(st, [2400; 2], 0.002, |_| false);
-    let mut mon = LiveMonitor::start(&bandwidths(Bandwidth::Hz2300), &MonitorOpts::default()).unwrap();
+    let mut mon = LiveMonitor::start(&[Bandwidth::Hz500, Bandwidth::Hz2300], &MonitorOpts::default()).unwrap();
     let beacon = b"20CEN34JQN9MEC      ".to_vec();
     let mut got = Vec::new();
     for i in 0..3 {

@@ -515,6 +515,10 @@ impl Modem for Station {
         self.un.bc.ignore_dcd = on;
     }
 
+    fn hf_bandwidth(&self) -> Option<Bandwidth> {
+        Some(self.bandwidth())
+    }
+
     fn set_bw(&mut self, bw: Bw) -> bool {
         let mut cfg = self.c.cfg.clone();
         cfg.bw = match bw {

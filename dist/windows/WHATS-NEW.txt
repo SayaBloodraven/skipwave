@@ -1,8 +1,15 @@
-What's new in Skipwave 1.4.2
+What's new in Skipwave 1.4.3
 ============================
 
 Skipwave is a free modem that VarAC, Winlink Express and Pat use
 exactly as they use VARA.
+
+- The built-in monitor now listens at one bandwidth instead of two:
+  the one VarAC sets for its monitor (500 Hz), or Skipwave's own if
+  VarAC sets none. On a busy band that roughly halves its CPU again.
+
+In 1.4.2
+--------
 
 - The built-in monitor uses much less CPU (about 45% less on a busy
   band), which matters on older or smaller PCs. It no longer spends

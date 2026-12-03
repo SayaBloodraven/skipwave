@@ -1,5 +1,13 @@
 # Changelog
 
+## Skipwave 1.4.3
+
+- the built-in monitor decodes one bandwidth, not two: the one VarAC sets on
+  its monitor port (BW500), else the modem's own, and it switches when that
+  changes ("monitor: now listening at N Hz"). Each decoder costs a core's
+  worth of searching on a busy band; on 20 minutes of busy 20 m audio the
+  2300 Hz one took 33% of a core, and its 135 key searches found nothing
+
 ## Skipwave 1.4.2
 
 - the built-in monitor uses far less CPU: before searching all 16.7 million

@@ -64,6 +64,8 @@ pub struct Tnc<M: Modem> {
     /// station, IAMALIVE), from this modem's own receiver and built-in monitor. VarAC sends
     /// it BW500 and nothing else, and reads nothing on its data port.
     watcher: Option<Host>,
+    /// The bandwidth VarAC set on its monitor port (BW500), while it is connected there
+    watcher_bw: Option<xara_phy::hf::level::Bandwidth>,
     telemetry: Option<Telemetry>,
     tune: Option<(Tuner, Time)>,
     restart: bool,
@@ -88,6 +90,7 @@ impl<M: Modem> Tnc<M> {
             busy: false,
             link_heard_until: Time::MIN,
             watcher: None,
+            watcher_bw: None,
             telemetry: None,
             tune: None,
             restart: false,
@@ -453,6 +456,12 @@ impl<M: Modem> Tnc<M> {
         }
     }
 
+    /// The bandwidth the built-in monitor decodes: what VarAC set on its monitor port, else the
+    /// modem's own (the client's BW, else the configured one). None for FM.
+    pub fn monitor_bw(&self) -> Option<xara_phy::hf::level::Bandwidth> {
+        self.watcher_bw.or_else(|| self.station.hf_bandwidth())
+    }
+
     /// Answers what VarAC sends the monitor port: OK to everything (it sends BW500), the
     /// version when asked; its data port carries nothing either way.
     fn serve_watcher(&mut self) {
@@ -463,12 +472,20 @@ impl<M: Modem> Tnc<M> {
             match i {
                 Input::Command(Command::Version) => answers.push(Response::Version(M::VERSION).to_string()),
                 Input::Command(c) => {
+                    if let Command::Bw(b) = c {
+                        self.watcher_bw = Some(match b {
+                            xara_host::command::Bw::Hz500 => xara_phy::hf::level::Bandwidth::Hz500,
+                            xara_host::command::Bw::Hz2300 => xara_phy::hf::level::Bandwidth::Hz2300,
+                            xara_host::command::Bw::Hz2750 => xara_phy::hf::level::Bandwidth::Hz2750,
+                        });
+                    }
                     self.echo(&format!("> monitor port {c:?}"));
                     answers.push(Response::Ok.to_string());
                 }
                 Input::Wrong(_) => answers.push(Response::Wrong.to_string()),
                 Input::Connected => answers.push(Response::Busy(self.busy).to_string()),
-                Input::Data(_) | Input::Closed => {}
+                Input::Closed => self.watcher_bw = None,
+                Input::Data(_) => {}
             }
         }
         for a in answers {
