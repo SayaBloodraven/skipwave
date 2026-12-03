@@ -729,7 +729,7 @@ impl Monitor {
                     Lookup { found: f, hyps: e.hyps.clone(), repeat }
                 })
         });
-        if cached.is_some() {
+        if cached.is_some() || !blind::worth_searching(&c.tones, c.family) {
             return cached;
         }
         let t0 = Instant::now();

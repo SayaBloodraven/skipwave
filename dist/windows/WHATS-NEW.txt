@@ -1,8 +1,16 @@
-What's new in Skipwave 1.4.1
+What's new in Skipwave 1.4.2
 ============================
 
 Skipwave is a free modem that VarAC, Winlink Express and Pat use
 exactly as they use VARA.
+
+- The built-in monitor uses much less CPU (about 45% less on a busy
+  band), which matters on older or smaller PCs. It no longer spends
+  over a second hunting for the key of signals that cannot be a VARA
+  link, such as a steady carrier.
+
+In 1.4.1
+--------
 
 - The "PTT lead" setting is gone: like VARA, Skipwave starts its audio
   as it keys. A lead had stopped gateways answering. If your radio or

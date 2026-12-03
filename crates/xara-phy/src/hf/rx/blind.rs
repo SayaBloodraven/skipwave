@@ -237,6 +237,45 @@ pub fn match_state(state: u32, tones: &[u32], fmt: Fmt, v: u32, min_hits: usize)
     hits_from(state, tones, nd, v, nd.saturating_sub(min_hits))
 }
 
+/// Whether `tones` could be a control frame of family `v`, before the costly search over every
+/// state. A frame's symbols hop at random across the family's comb blocks (2 at 500 Hz, 5 at
+/// 2300), so its tones spread over them all. A steady carrier, or 500 Hz traffic under the 2300
+/// comb, piles into one block: on the air those were nearly all the searches, and found nothing.
+/// Passes anything a real frame does but one time in 10 000 (the odds below are binomial; counted
+/// over all 2^24 states they agree, e.g. 26 or more of 31 in one 500 Hz block: 1.8e-4 against 1.9e-4).
+pub fn worth_searching(tones: &[u32], v: u32) -> bool {
+    let (n, off) = family_comb(v);
+    let m = n as usize + 1;
+    // The tones carry the frequency error the search allows for, which moves some across block
+    // edges: count at each shift it tries and keep the least crowded
+    let (total, top) = (-SHIFT..=SHIFT)
+        .map(|d| {
+            let mut count = vec![0usize; m];
+            for &t in tones {
+                let b = (i64::from(t) - d - i64::from(off)).div_euclid(i64::from(COMB));
+                if let Some(c) = usize::try_from(b).ok().and_then(|b| count.get_mut(b)) {
+                    *c += 1;
+                }
+            }
+            (count.iter().sum::<usize>(), count.iter().copied().max().unwrap_or(0))
+        })
+        // A shift that moves most tones off the comb is not the frame's
+        .filter(|&(total, _)| total * 5 >= tones.len() * 4)
+        .min_by(|a, b| (a.1 as f64 / a.0.max(1) as f64).total_cmp(&(b.1 as f64 / b.0.max(1) as f64)))
+        .unwrap_or((tones.len(), tones.len()));
+    // The chance a block holds `top` or more of `total` tones spread at random, over all blocks
+    let p = 1.0 / m as f64;
+    let mut pmf = (1.0 - p).powi(total as i32);
+    let mut tail = 0.0;
+    for k in 0..=total {
+        if k >= top {
+            tail += pmf;
+        }
+        pmf *= (total - k) as f64 / (k + 1) as f64 * p / (1.0 - p);
+    }
+    m as f64 * tail >= 1e-4
+}
+
 pub fn search_states(tones: &[u32], fmt: Fmt, v: u32, min_hits: usize) -> Vec<Found> {
     let nd = fmt.params().nsym as usize - 1;
     assert_eq!(tones.len(), nd + 2 * TAU, "tones span TAU extra symbols each side");
@@ -441,6 +480,37 @@ mod tests {
                 sender: Role::Caller,
                 key: Key::Caller(c)
             }));
+        }
+    }
+
+    #[test]
+    fn real_frames_are_worth_searching_and_one_block_is_not() {
+        let mut checked = 0;
+        for bw in Bandwidth::ALL {
+            for name in [&b"N1CALL"[..], b"N0CALL", b"KB6CIO", b"FM4TI"] {
+                for role in [Role::Caller, Role::Answerer] {
+                    let cb = Codebook::new(call_hash(name), [0; 5], role, bw);
+                    for fmt in [Fmt::F0, Fmt::F1] {
+                        for code in 1..=SESSION_CODES {
+                            for (df, dt) in [(0, 0), (3, 1), (-3, -1), (5, 0), (-5, 1)] {
+                                let (tones, v) = (observe(cb.tx(fmt, code), df, dt), family(code, bw));
+                                assert!(worth_searching(&tones, v), "{bw:?} {role:?} {fmt:?} code {code}: {tones:?}");
+                                checked += 1;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assert!(checked > 1000);
+        // A steady signal in one block: a carrier at 500 Hz, at 2300 and at 2750
+        let (_, off1) = family_comb(1);
+        assert!(!worth_searching(&[off1 + 3; 33], 1));
+        assert!(!worth_searching(&[off1 + 17; 17], 1));
+        for v in [2, 3] {
+            let (_, off) = family_comb(v);
+            assert!(!worth_searching(&[off + 2 * COMB + 6; 33], v));
+            assert!(!worth_searching(&[off + COMB + 1; 17], v));
         }
     }
 

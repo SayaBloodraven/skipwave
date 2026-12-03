@@ -1,5 +1,18 @@
 # Changelog
 
+## Skipwave 1.4.2
+
+- the built-in monitor uses far less CPU: before searching all 16.7 million
+  scrambler states for an unknown link's key, it checks that the signal
+  hops across the control comb's blocks as a frame does. A steady carrier,
+  or 500 Hz traffic under the 2300 Hz comb, stays in one block; on the air
+  those were nearly all the searches, and found nothing. On 4 minutes of
+  band audio: 500 Hz 47 searches to 12 and 84 to 35 CPU seconds, 2300 Hz
+  41 to 24 and 83 to 59, the same lines decoded. Real frames of every code,
+  role and bandwidth pass the check, with frequency errors to ±5 tones
+- `crates/xara-phy/tests/rx_cost.rs` (ignored): the HF receiver's CPU per
+  second of audio, idle and decoding
+
 ## Skipwave 1.4.1
 
 - PTT lead is gone (`--ptt-lead-ms`, the app's and the web UI's "PTT
