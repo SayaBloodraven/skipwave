@@ -144,7 +144,8 @@ installer; from 1.4 they are named `skipwave`:
 
     --digi CALL             FM digipeat for CALL (default: off)
     --monitor               HF: also show other stations' links, CQs and beacons,
-                            at 500 and 2300 Hz (and 2750), like VARA's monitor
+                            at the bandwidth VarAC sets for its monitor (500),
+                            else the modem's own, like VARA's monitor
     --monitor-call CALL     name a call the monitor may hear (repeatable)
     --record PATH           record rx, tx and PTT to FLAC (or WAV if .wav)
     --log FILE              append UTC-timestamped output to FILE

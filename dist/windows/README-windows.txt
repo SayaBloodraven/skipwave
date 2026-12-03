@@ -200,7 +200,9 @@ TX drive with Tune and the Drive slider: radio's ALC just moving, or with an
 SDR, its TX level out of the red.
 
 Add "monitor" on a line of its own to also see other stations' links, CQs and
-beacons (500 and 2300 Hz) on that page, like VARA's monitor.
+beacons on that page, like VARA's monitor. It listens at the bandwidth VarAC
+sets for its monitor (500 Hz), or else Skipwave's own. It is the part of
+Skipwave that needs the most CPU; leave it off on a small PC.
 
 
 Good to know

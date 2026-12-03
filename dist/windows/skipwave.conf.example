@@ -62,7 +62,9 @@ hf = 2300
 
 ###
 # built-in monitor (HF): other stations' links, CQs and beacons on the web UI's
-# Heard panel and in the log, at 500 and 2300 Hz, like VARA's monitor
+# Heard panel and in the log, like VARA's monitor, at the bandwidth VarAC sets
+# for its monitor (500 Hz), else the modem's own. Off by default: it is the
+# part of Skipwave that needs the most CPU
 
 #monitor
 #monitor-call = N0CALL

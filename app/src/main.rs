@@ -908,7 +908,7 @@ impl App {
                              every line Skipwave logs, with the time. Both go to {}.",
                             if hf {
                                 "The Received tab always shows your own links. With this on it also decodes VARA HF traffic \
-                                 between other stations at 500 and 2300 Hz, like VARA's monitor; the Monitor tab (and the web UI) \
+                                 between other stations, like VARA's monitor, at the bandwidth VarAC sets for its monitor (500 Hz)                                  or else the modem's own; the Monitor tab (and the web UI) \
                                  lists them too. Answering stations show as #hash unless their call is listed, separated by \
                                  spaces."
                             } else {
