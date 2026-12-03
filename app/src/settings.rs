@@ -69,7 +69,6 @@ pub struct Settings {
     /// The PTT tone's frequency, Hz
     pub tone_hz: u32,
     pub drive_db: f32,
-    pub lead_ms: u32,
     pub tail_ms: u32,
     pub port: u16,
     pub kiss_port: u16,
@@ -109,7 +108,6 @@ impl Default for Settings {
             tone_ptt: false,
             tone_hz: 1000,
             drive_db: -5.0,
-            lead_ms: 0,
             tail_ms: 100,
             port: 8300,
             kiss_port: 8100,
@@ -280,12 +278,7 @@ impl Settings {
         }
         if self.radio {
             a.extend(["--radio".into(), "--ptt".into(), self.ptt_option()]);
-            a.extend([
-                "--ptt-lead-ms".into(),
-                self.lead_ms.to_string(),
-                "--ptt-tail-ms".into(),
-                self.tail_ms.to_string(),
-            ]);
+            a.extend(["--ptt-tail-ms".into(), self.tail_ms.to_string()]);
         }
         a.extend(["--drive-db".into(), format!("{:.1}", self.drive_db)]);
         a.extend(["--addr".into(), bind.into(), "--port".into(), self.port.to_string()]);

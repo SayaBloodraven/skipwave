@@ -1,5 +1,19 @@
 # Changelog
 
+## Skipwave 1.4.1
+
+- PTT lead is gone (`--ptt-lead-ms`, the app's and the web UI's "PTT
+  lead"): Skipwave keys and starts its audio together, as VARA does, and a
+  lead had stopped Winlink gateways taking the header. An old
+  `ptt-lead-ms` in skipwave.conf, on the command line or in the web UI's
+  saved settings is ignored, with a warning in the log; a radio or SDR
+  that needs time to switch to transmit sets that delay itself. PTT tail
+  and the audio delay stay
+- the app's Monitor tab: the UTC times no longer flicker between two
+  seconds. The modem-to-UTC offset was worked out afresh at every repaint
+  from a modem clock that only moves with each status; it is now set when
+  a status arrives and held
+
 ## Skipwave 1.4.0
 
 - the app draws what the web UI did: the Modem tab has the waterfall (with

@@ -210,10 +210,9 @@ Good to know
   security > Microphone > "Let desktop apps access your microphone".
 - With SDR software or an audio mixer between Skipwave and the radio, set the
   audio delay ("audio-latency-ms" in skipwave.conf).
-- PTT lead: keep it at 0 ms when your program keys the radio over CAT (VarAC,
-  Winlink Express: "VOX / CAT by the client"), as VARA does. With a lead of
-  0.3 to 1 s, Winlink gateways at 2300 and 2750 Hz answered the call but never
-  took Skipwave's session header.
+- Skipwave keys and starts its audio together, as VARA does, so there is no
+  PTT lead. If your radio or SDR needs time to switch to transmit, set that
+  in the radio or the SDR software.
 - "registered" in skipwave.conf turns on VARA's higher speeds: use it only if
   you hold a VARA licence.
 - More options: skipwave --help

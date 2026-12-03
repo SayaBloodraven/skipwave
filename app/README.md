@@ -77,7 +77,8 @@ nothing reaches a transmitter:
   right channel keys the radio while the modem plays on the left. It replaces the PTT list's
   choice while ticked, and needs the usual Windows audio (not ASIO).
 
-With **VOX / CAT by the client**, keep **PTT lead** at 0 ms, as VARA keys: with a lead of 0.3 to
-1 s, Winlink gateways at 2300 and 2750 Hz never took the session header.
+Skipwave keys and starts its audio at the same moment, as VARA does, so there is no PTT lead
+setting. If a radio or SDR needs time to switch to transmit, set that delay in the radio or the
+SDR software.
 
 On Linux your user needs access to serial ports (the `dialout` group on most distributions).

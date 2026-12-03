@@ -113,8 +113,8 @@ skipwave listens on the same TCP ports as VARA (command 8300, data 8301) and
 sends `PTT ON` / `PTT OFF` on the command port as VARA does. a program set to
 key PTT itself over CAT (VarAC's "PTT: CAT", over a COM port or TCP) keeps
 doing so; run skipwave with `--radio --ptt vox` so it does not key anything as
-well. if the start of each transmission is cut off, raise `--ptt-lead-ms`
-(say 50-100) to give the CAT command time to key the radio.
+well. skipwave starts its audio as it sends `PTT ON`, as VARA does; if the start
+of each transmission is cut off, set a TX delay in the radio or the SDR software.
 
 ### SDR software and audio mixers
 
@@ -127,9 +127,9 @@ setting it too high costs a little speed, setting it too low can cost the
 link. it helps most when you call; when answering, skipwave can only absorb
 about 100 ms of it, so keep the SDR's audio buffers small too.
 
-`ptt-lead-ms` is different: it holds skipwave's audio back after `PTT ON` so the
-radio is transmitting before the audio starts (an SDR's TX/RX switching
-delay). use both if you need both.
+an SDR's TX/RX switching delay is set in the SDR software: skipwave keys and
+starts its audio together, as VARA does, and has no PTT lead (`ptt-lead-ms`
+in an old skipwave.conf is ignored with a warning).
 
 such programs usually start VARA themselves. turn that off, or point them at
 nothing, and start skipwave yourself before them.

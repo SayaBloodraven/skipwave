@@ -4,8 +4,9 @@ use std::sync::Mutex;
 
 pub const FILE: &str = "settings";
 const DRIVE: &str = "drive-db";
-pub const KEYS: [&str; 9] =
-    ["call", "hf", "fm", DRIVE, "capture", "playback", "ptt-lead-ms", "ptt-tail-ms", "audio-latency-ms"];
+pub const KEYS: [&str; 8] = ["call", "hf", "fm", DRIVE, "capture", "playback", "ptt-tail-ms", "audio-latency-ms"];
+/// Settings an older version saved and this one no longer has: dropped when the file is read.
+const RETIRED: [&str; 1] = ["ptt-lead-ms"];
 const MAX_VALUE: usize = 256;
 
 pub type Pairs = Vec<(String, String)>;
@@ -118,6 +119,9 @@ pub fn entries(text: &str) -> Result<Vec<Entry>, String> {
 pub(crate) fn parse(text: &str) -> Result<Pairs, String> {
     let mut out = Pairs::new();
     for Entry { line, key, value } in entries(text)? {
+        if RETIRED.contains(&key.as_str()) {
+            continue;
+        }
         add(&mut out, key, value.unwrap_or_default()).map_err(|e| format!("line {line}: {e}"))?;
     }
     Ok(out)
@@ -201,6 +205,12 @@ mod tests {
 
     fn kv(p: &[(&str, &str)]) -> Pairs {
         p.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect()
+    }
+
+    #[test]
+    fn a_retired_ptt_lead_is_dropped_when_read() {
+        assert_eq!(parse("ptt-lead-ms = 300\nptt-tail-ms = 100\n").unwrap(), kv(&[("ptt-tail-ms", "100")]));
+        assert!(parse_save("ptt-lead-ms 300").is_err());
     }
 
     #[test]

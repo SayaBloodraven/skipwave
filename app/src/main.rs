@@ -688,8 +688,7 @@ impl App {
             return;
         };
         // The modem's clock as UTC (its log's times are UTC too)
-        let unix = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64());
-        let offset = unix - live.now;
+        let offset = live.utc_offset.unwrap_or(0.0);
         let utc = |ts: f64| {
             let t = (ts + offset).max(0.0) as u64 % 86_400;
             format!("{:02}:{:02}:{:02}", t / 3600, t / 60 % 60, t % 60)
@@ -861,9 +860,6 @@ impl App {
                                 _ => {}
                             }
                             }
-                            ui.label("PTT lead");
-                            ui.add(egui::DragValue::new(&mut s.lead_ms).range(0..=1000).speed(10).suffix(" ms"));
-                            ui.end_row();
                             ui.label("PTT tail");
                             ui.add(egui::DragValue::new(&mut s.tail_ms).range(0..=1000).speed(10).suffix(" ms"));
                             ui.end_row();

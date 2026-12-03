@@ -119,6 +119,9 @@ pub struct MonitorLine {
 pub struct Live {
     /// The modem's clock (s) at the last status
     pub now: f64,
+    /// Add to the modem's clock for Unix time. Held steady between statuses, so a time on
+    /// screen does not flicker between two seconds as the repaints go by.
+    pub utc_offset: Option<f64>,
     /// The audio span the waterfall shows (Hz) and the passband in it
     pub span: f64,
     pub passband: Option<(f64, f64)>,
@@ -136,7 +139,21 @@ pub struct Live {
     ptt: bool,
 }
 
+fn unix_now() -> f64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64())
+}
+
 impl Live {
+    /// A status stamped `ts` by the modem arrived at Unix time `unix`. It cannot have arrived
+    /// before it was sent, so the smallest offset seen is the best; a much larger one means
+    /// the clock was set or the modem restarted.
+    fn anchor(&mut self, unix: f64, ts: f64) {
+        let est = unix - ts;
+        if self.utc_offset.is_none_or(|o| est < o || est > o + 5.0) {
+            self.utc_offset = Some(est);
+        }
+    }
+
     /// One text message from the web UI.
     fn message(&mut self, v: &serde_json::Value) {
         let n = |k: &str| v.get(k).and_then(serde_json::Value::as_f64);
@@ -155,6 +172,7 @@ impl Live {
             }
             "status" => {
                 self.now = n("ts").unwrap_or(self.now);
+                self.anchor(unix_now(), self.now);
                 self.ptt = v.get("ptt").and_then(serde_json::Value::as_bool).unwrap_or(false);
                 let pb = v.get("passband").and_then(|p| p.as_array());
                 self.passband = pb.and_then(|p| Some((p.first()?.as_f64()?, p.get(1)?.as_f64()?)));
@@ -397,6 +415,18 @@ mod tests {
         assert!(s.ptt && !s.busy && !s.clip && !s.tuning);
         assert_eq!(s.drive, Some(0.0));
         assert!(Status::parse(r#"{"t":"notice","ts":0,"kind":"timed_out"}"#).is_none());
+    }
+
+    #[test]
+    fn the_utc_offset_holds_steady() {
+        let mut l = Live::default();
+        l.anchor(1000.30, 10.0);
+        l.anchor(1001.45, 11.0); // a late status: kept as it was
+        assert_eq!(l.utc_offset, Some(990.30));
+        l.anchor(1002.10, 12.0); // an earlier arrival: a better estimate
+        assert_eq!(l.utc_offset, Some(990.10));
+        l.anchor(2000.0, 0.5); // the modem restarted
+        assert_eq!(l.utc_offset, Some(1999.5));
     }
 
     #[test]

@@ -152,10 +152,6 @@ along with KISS for applications such as Pat. See the README for full details.
     USB IDs, which survives a hidraw renumbering. device itself, so it
     survives hidraw renumbering.
 
-**--ptt-lead-ms** *N*
-
-:   Hold PTT for N ms before transmit. 0-1000 (default 0).
-
 **--ptt-tail-ms** *N*
 
 :   Hold PTT for N ms after transmit. 0-1000 (default 100).

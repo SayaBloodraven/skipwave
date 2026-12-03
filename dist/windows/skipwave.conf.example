@@ -29,11 +29,9 @@ hf = 2300
 
 # PTT keyed by the program using Skipwave (VarAC, Winlink Express, Pat...) over its
 # own CAT: Skipwave sends it "PTT ON" and "PTT OFF" on the command port as VARA does,
-# and keys nothing itself. keep ptt-lead-ms at 0 here, as VARA keys: a lead
-# delays every transmission by that much after the client keys, and with a lead
-# of 0.3 to 1 s Winlink gateways never took the 2300/2750 session header.
+# and keys nothing itself. like VARA, Skipwave starts its audio as it keys, and
+# has no PTT lead (an old ptt-lead-ms line is ignored with a warning).
 #ptt = vox
-#ptt-lead-ms = 0
 
 # audio delay Skipwave cannot see, from SDR software or an audio mixer (Wave Link,
 # VoiceMeeter) between Skipwave and the radio: your station's delay, both ways

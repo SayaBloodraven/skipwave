@@ -1,16 +1,25 @@
-What's new in Skipwave 1.4.0
+What's new in Skipwave 1.4.1
 ============================
 
 Skipwave is a free modem that VarAC, Winlink Express and Pat use
 exactly as they use VARA.
+
+- The "PTT lead" setting is gone: like VARA, Skipwave starts its audio
+  as it keys. A lead had stopped gateways answering. If your radio or
+  SDR needs time to switch to transmit, set that in the radio or the
+  SDR software. PTT tail and Audio delay are still there.
+
+- The Monitor tab's times no longer flicker between two seconds.
+
+In 1.4.0
+--------
 
 - New name: xara is now Skipwave. Installing it removes an old xara,
   and your settings carry over the first time it runs. In VarAC, set
   "VARA file path" to C:\Skipwave\skipwave-app.exe.
 
 - Winlink: 2300 and 2750 links to VARA Winlink gateways now connect.
-  Keep "PTT lead" at 0 ms when VarAC or Winlink Express keys the radio
-  over CAT, as VARA does. A longer lead stopped gateways answering.
+  (With a PTT lead they had stopped answering: see above.)
 
 - The app shows it all: a waterfall, the S/N of each frame over the
   last 5 minutes, the constellation, and a Monitor tab listing the

@@ -66,6 +66,8 @@ struct Args {
     radio: bool,
     ptt: Option<PttSpec>,
     timing: PttTiming,
+    /// `ptt-lead-ms` was given: it is no longer used, so it is only warned about
+    old_lead: bool,
     audio_latency: Duration,
     monitor: bool,
     monitor_calls: Vec<String>,
@@ -110,6 +112,7 @@ fn defaults() -> Args {
         radio: false,
         ptt: None,
         timing: PttTiming::default(),
+        old_lead: false,
         audio_latency: Duration::ZERO,
         monitor: false,
         monitor_calls: Vec::new(),
@@ -179,7 +182,12 @@ fn take(a: &mut Args, k: &str, mut v: impl FnMut() -> Result<String, String>) ->
         "--state-dir" => a.state_dir = Some(v()?),
         "--radio" => a.radio = true,
         "--ptt" => a.ptt = Some(PttSpec::parse(&v()?)?),
-        "--ptt-lead-ms" => a.timing.lead = Duration::from_millis(num(k, &v()?)?),
+        // Retired: Skipwave keys and starts the audio together, as VARA does. Still read, so an
+        // old skipwave.conf or command line keeps working.
+        "--ptt-lead-ms" => {
+            num::<u64>(k, &v()?)?;
+            a.old_lead = true;
+        }
         "--ptt-tail-ms" => a.timing.tail = Duration::from_millis(num(k, &v()?)?),
         "--monitor" => a.monitor = true,
         "--monitor-call" => a.monitor_calls.push(cli::call(&v()?)?),
@@ -290,8 +298,8 @@ fn check(a: &Args) -> Result<(), String> {
     if trusdx && a.tx_buffer_ms.is_some() {
         return Err("--tx-buffer-ms does not apply to --audio trusdx".into());
     }
-    if a.timing.lead > Duration::from_secs(1) || a.timing.tail > Duration::from_secs(1) {
-        return Err("--ptt-lead-ms and --ptt-tail-ms must be <= 1000".into());
+    if a.timing.tail > Duration::from_secs(1) {
+        return Err("--ptt-tail-ms must be <= 1000".into());
     }
     if a.monitor && a.fm.is_some() {
         return Err("--monitor is for HF; VARA FM has no monitor here".into());
@@ -459,7 +467,6 @@ fn effective(a: &Args) -> Pairs {
         ("drive-db", a.drive_db.to_string()),
         ("capture", a.capture.clone()),
         ("playback", a.playback.clone()),
-        ("ptt-lead-ms", a.timing.lead.as_millis().to_string()),
         ("ptt-tail-ms", a.timing.tail.as_millis().to_string()),
         ("audio-latency-ms", a.audio_latency.as_millis().to_string()),
     ]
@@ -687,10 +694,9 @@ fn pump(
                 Err(e) => return Pumped { audio: Err(e), ptt: Ok(()) },
             };
             say!(
-                "RADIO MODE: transmitting into {:?}, PTT {}, lead {} ms, tail {:?}, watchdog {:?}",
+                "RADIO MODE: transmitting into {:?}, PTT {}, tail {:?}, watchdog {:?}",
                 a.playback,
                 dev.describe(),
-                a.timing.lead.as_millis(),
                 a.timing.tail,
                 a.timing.max_on
             );
@@ -961,6 +967,9 @@ fn session(
     };
     if let Some(e) = &error {
         say!("{e}");
+    }
+    if a.old_lead {
+        say!("warning: ptt-lead-ms is no longer used and was ignored: Skipwave keys and starts the audio together, as VARA does");
     }
     // An app stops the modem itself; the command stops on Ctrl-C and friends.
     let signaled = match embedded {

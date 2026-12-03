@@ -163,7 +163,6 @@ we support the following PTT methods:
 
 you can adjust the following PTT settings as well:
 
- - PTT lead time
  - PTT tail time
  - max PTT
 
@@ -178,7 +177,6 @@ summary of settings:
     --ptt tone[:HZ]             a tone on the right channel while keyed, the modem on the
                                 left (Digirig Lite; default 1000 Hz; Windows/WASAPI)
 
-    --ptt-lead-ms N             PTT held for N ms before xmit (default: 0)
     --audio-latency-ms N        allow for N ms of audio delay outside skipwave, both ways
                                 together (SDR software, mixers; default: 0, max 1000)
     --ptt-tail-ms N             PTT held for N ms after xmit (default: 100)
