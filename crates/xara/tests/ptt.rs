@@ -270,7 +270,6 @@ fn wait_until(done: impl Fn() -> bool) {
 }
 
 const T: PttTiming = PttTiming {
-    lead: Duration::ZERO,
     tail: Duration::from_millis(80),
     max_on: Duration::from_secs(5),
     stall: Duration::from_millis(300),
@@ -576,7 +575,7 @@ fn the_vox_watchdog_mutes_tx_audio() {
         Arc::default(),
         |_| {},
     );
-    let mut tx = TxAudio::new(0);
+    let mut tx = TxAudio;
     let t0 = Instant::now();
     let (mut loud, mut muted) = (Vec::new(), None);
     while t0.elapsed() < Duration::from_millis(600) {
@@ -593,26 +592,6 @@ fn the_vox_watchdog_mutes_tx_audio() {
     assert!(!loud.is_empty() && loud.iter().all(|&t| t < muted), "{loud:?} {muted:?}");
     assert!(muted >= Duration::from_millis(100) && muted < Duration::from_millis(400), "{muted:?}");
     assert!(c.forced_off());
-}
-
-#[test]
-fn muting_also_clears_the_lead_delay() {
-    let mut tx = TxAudio::new(4);
-    let mut out = [1.0, 2.0, 3.0];
-    tx.process(&mut out, false);
-    assert_eq!(out, [0.0, 0.0, 0.0]);
-    let mut out = [4.0, 5.0, 6.0];
-    tx.process(&mut out, false);
-    assert_eq!(out, [0.0, 1.0, 2.0]);
-    let mut out = [7.0, 8.0, 9.0];
-    tx.process(&mut out, true);
-    assert_eq!(out, [0.0, 0.0, 0.0]);
-    let mut out = [10.0, 11.0, 12.0];
-    tx.process(&mut out, false);
-    assert_eq!(out, [0.0, 0.0, 0.0]);
-    let mut out = [13.0, 14.0, 15.0];
-    tx.process(&mut out, false);
-    assert_eq!(out, [0.0, 10.0, 11.0]);
 }
 
 fn monitor(args: &[&str]) -> (i32, String, String) {

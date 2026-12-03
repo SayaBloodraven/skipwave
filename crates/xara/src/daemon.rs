@@ -537,7 +537,7 @@ fn run(
     stop: &Arc<AtomicBool>,
     rec: Option<&mut Recorder>,
 ) -> std::io::Result<Outcome> {
-    let tx = TxPath::new(audio::samples(a.timing.lead), tx_buffer(a), io.path()?)
+    let tx = TxPath::new(tx_buffer(a), io.path()?)
         .with_external(audio::samples(a.audio_latency));
     let b = tx.budget();
     say!("audio: {b}");

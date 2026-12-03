@@ -1,5 +1,10 @@
 # Changelog
 
+## Skipwave 1.4.4
+
+- the last of the PTT lead is gone: the audio log's TX path line no longer
+  lists "lead 0", and the code that could delay the audio is removed
+
 ## Skipwave 1.4.3
 
 - the built-in monitor decodes one bandwidth, not two: the one VarAC sets on

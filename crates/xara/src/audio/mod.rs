@@ -217,25 +217,15 @@ pub fn skip_backlog(io: &mut dyn Audio) -> io::Result<()> {
     Ok(())
 }
 
-pub struct TxAudio {
-    delay: VecDeque<f64>,
-}
+/// The last step before the device: silences the audio while the PTT watchdog holds the
+/// transmitter off
+#[derive(Default)]
+pub struct TxAudio;
 
 impl TxAudio {
-    pub fn new(lead_samples: usize) -> Self {
-        Self { delay: std::iter::repeat_n(0.0, lead_samples).collect() }
-    }
-
     pub fn process(&mut self, out: &mut [f64], mute: bool) {
         if mute {
             out.fill(0.0);
-            self.delay.iter_mut().for_each(|v| *v = 0.0);
-        }
-        if !self.delay.is_empty() {
-            self.delay.extend(out.iter().copied());
-            for o in out.iter_mut() {
-                *o = self.delay.pop_front().unwrap();
-            }
         }
     }
 }

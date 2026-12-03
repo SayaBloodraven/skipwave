@@ -320,7 +320,6 @@ impl Ptt for Rigctld {
 
 #[derive(Clone, Copy, Debug)]
 pub struct PttTiming {
-    pub lead: Duration,
     pub tail: Duration,
     pub max_on: Duration,
     pub stall: Duration,
@@ -329,7 +328,6 @@ pub struct PttTiming {
 impl Default for PttTiming {
     fn default() -> Self {
         Self {
-            lead: Duration::ZERO,
             tail: Duration::from_millis(100),
             max_on: Duration::from_secs(30),
             stall: Duration::from_millis(500),

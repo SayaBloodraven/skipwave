@@ -13,7 +13,6 @@ const MEAN_BLOCKS: f64 = 100.0;
 pub struct Budget {
     pub capture: usize,
     pub backlog: usize,
-    pub lead: usize,
     pub keying: usize,
     pub queue: Option<usize>,
     pub interp: usize,
@@ -26,7 +25,7 @@ pub struct Budget {
 impl Budget {
     pub fn total(&self) -> i64 {
         let queue = self.queue.unwrap_or(0);
-        (self.capture + self.backlog + self.lead + self.keying + queue + self.interp + self.out + self.external) as i64
+        (self.capture + self.backlog + self.keying + queue + self.interp + self.out + self.external) as i64
     }
 
     pub fn lag(&self) -> i64 {
@@ -38,7 +37,7 @@ impl fmt::Display for Budget {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let ms = |n: usize| ms(n as f64);
         write!(f, "TX path {:.0} ms = capture {:.0}", ms(self.total() as usize), ms(self.capture))?;
-        write!(f, " + backlog {:.0} + lead {:.0} + keying {:.0}", ms(self.backlog), ms(self.lead), ms(self.keying))?;
+        write!(f, " + backlog {:.0} + keying {:.0}", ms(self.backlog), ms(self.keying))?;
         if let Some(q) = self.queue {
             write!(f, " + queue {:.0} + interp {:.1}", ms(q), ms(self.interp))?;
         }
@@ -81,7 +80,7 @@ pub struct TxPath {
 }
 
 impl TxPath {
-    pub fn new(lead: usize, buf: TxBuffer, path: Path) -> Self {
+    pub fn new(buf: TxBuffer, path: Path) -> Self {
         let rate = path.queue.then(|| RateMatch::new(buf));
         let mut capture = Mean::default();
         if let Some(n) = path.capture {
@@ -90,7 +89,6 @@ impl TxPath {
         let budget = Budget {
             capture: capture.get(),
             backlog: 0,
-            lead,
             keying: path.keying,
             queue: rate.as_ref().map(RateMatch::latency),
             interp: if rate.is_some() { Interp::DELAY } else { 0 },
@@ -99,7 +97,7 @@ impl TxPath {
         };
         let now = Instant::now();
         Self {
-            delay: TxAudio::new(lead),
+            delay: TxAudio,
             prime: if rate.is_some() { buf.target } else { 0 },
             rate,
             budget,
@@ -249,26 +247,24 @@ fn report(e: Event) {
 mod tests {
     use super::*;
     use crate::audio::ratematch::Queue;
-    use crate::audio::{BLOCK, samples};
+    use crate::audio::BLOCK;
 
     #[test]
     fn the_budget_adds_every_term_once() {
         let b = Budget {
             capture: 1,
             backlog: 600_000,
-            lead: 20,
             keying: 300,
             queue: Some(4000),
             interp: 8,
             out: 50_000,
             external: 0,
         };
-        assert_eq!(b.total(), 654_329);
-        assert_eq!(Budget { queue: None, ..b }.total(), 650_329);
+        assert_eq!(b.total(), 654_309);
+        assert_eq!(Budget { queue: None, ..b }.total(), 650_309);
         let b = Budget {
             capture: 480,
             backlog: 240,
-            lead: 0,
             keying: 2880,
             queue: Some(1920),
             interp: 8,
@@ -277,20 +273,20 @@ mod tests {
         };
         assert_eq!(
             b.to_string(),
-            "TX path 118 ms = capture 10 + backlog 5 + lead 0 + keying 60 + queue 40 + interp 0.2 + device 3"
+            "TX path 118 ms = capture 10 + backlog 5 + keying 60 + queue 40 + interp 0.2 + device 3"
         );
         assert_eq!(
             Budget { queue: None, interp: 0, ..b }.to_string(),
-            "TX path 78 ms = capture 10 + backlog 5 + lead 0 + keying 60 + device 3"
+            "TX path 78 ms = capture 10 + backlog 5 + keying 60 + device 3"
         );
         assert_eq!(
             Budget { queue: None, interp: 0, out: 0, ..b }.to_string(),
-            "TX path 75 ms = capture 10 + backlog 5 + lead 0 + keying 60"
+            "TX path 75 ms = capture 10 + backlog 5 + keying 60"
         );
         let b = Budget { queue: None, interp: 0, out: 0, external: 9600, ..b };
         assert_eq!(b.total(), 3600 + 9600);
         assert_eq!(b.lag(), 720);
-        assert_eq!(b.to_string(), "TX path 275 ms = capture 10 + backlog 5 + lead 0 + keying 60 + external 200");
+        assert_eq!(b.to_string(), "TX path 275 ms = capture 10 + backlog 5 + keying 60 + external 200");
     }
 
     struct Fixed {
@@ -326,36 +322,34 @@ mod tests {
 
     #[test]
     fn a_backend_without_a_queue_gets_no_rate_matcher() {
-        let lead = samples(Duration::from_millis(5));
         let path = Path { capture: Some(100), keying: 2880, out: 0, queue: false };
         let mut io = Fixed { path, written: Vec::new(), queued: 0 };
-        let mut tx = TxPath::new(lead, TxBuffer::ms(100), io.path().unwrap());
+        let mut tx = TxPath::new(TxBuffer::ms(100), io.path().unwrap());
         assert!(tx.rate.is_none());
         assert_eq!(
             tx.budget(),
-            Budget { capture: 100, backlog: 0, lead, keying: 2880, queue: None, interp: 0, out: 0, external: 0 }
+            Budget { capture: 100, backlog: 0, keying: 2880, queue: None, interp: 0, out: 0, external: 0 }
         );
-        assert_eq!(tx.budget().total(), (100 + lead + 2880) as i64);
+        assert_eq!(tx.budget().total(), (100 + 2880) as i64);
         tx.start(&mut io).unwrap();
         assert!(io.written.is_empty());
         let mut out = vec![0.5; BLOCK];
         assert_eq!(tx.send(&mut io, &mut out, false, Duration::ZERO, Some(0)).unwrap(), None);
         assert_eq!((io.written.len(), io.queued), (BLOCK, 0));
-        assert!(io.written[..lead].iter().all(|&v| v == 0) && io.written[lead..].iter().all(|&v| v == quantize(0.5)));
+        assert!(io.written.iter().all(|&v| v == quantize(0.5)));
     }
 
     #[test]
     fn a_queued_backend_holds_the_target_and_counts_the_interpolator() {
         let path = Path { capture: None, keying: 0, out: 144, queue: true };
         let mut io = Fixed { path, written: Vec::new(), queued: 0 };
-        let mut tx = TxPath::new(0, TxBuffer::ms(40), io.path().unwrap());
+        let mut tx = TxPath::new(TxBuffer::ms(40), io.path().unwrap());
         assert_eq!(
             tx.budget(),
             Budget {
                 capture: 0,
                 backlog: 0,
-                lead: 0,
-                keying: 0,
+                    keying: 0,
                 queue: Some(1920),
                 interp: Interp::DELAY,
                 out: 144,
@@ -372,7 +366,7 @@ mod tests {
     fn external_delay_is_allowed_for_but_adds_no_audio() {
         let path = Path { capture: Some(480), keying: 0, out: 144, queue: false };
         let mut io = Fixed { path, written: Vec::new(), queued: 0 };
-        let mut tx = TxPath::new(0, TxBuffer::default(), io.path().unwrap()).with_external(4800);
+        let mut tx = TxPath::new(TxBuffer::default(), io.path().unwrap()).with_external(4800);
         assert_eq!((tx.budget().external, tx.budget().total(), tx.budget().lag()), (4800, 480 + 144 + 4800, 480));
         tx.start(&mut io).unwrap();
         let mut out = vec![0.5; BLOCK];
@@ -401,7 +395,7 @@ mod tests {
     fn chunked_capture_counts_its_backlog_but_stall_catch_up_does_not() {
         let path = Path { capture: None, keying: 0, out: 0, queue: false };
         let mut io = Fixed { path, written: Vec::new(), queued: 0 };
-        let mut tx = TxPath::new(0, TxBuffer::default(), io.path().unwrap());
+        let mut tx = TxPath::new(TxBuffer::default(), io.path().unwrap());
         let mut send =
             |tx: &mut TxPath, n| tx.send(&mut io, &mut [0.0; BLOCK], false, Duration::ZERO, Some(n)).unwrap();
         for k in 0..2000 {
@@ -420,7 +414,7 @@ mod tests {
     fn small_moves_add_up_against_what_the_station_was_told() {
         let path = Path { capture: None, keying: 0, out: 0, queue: false };
         let mut io = Fixed { path, written: Vec::new(), queued: 0 };
-        let mut tx = TxPath::new(0, TxBuffer::default(), io.path().unwrap());
+        let mut tx = TxPath::new(TxBuffer::default(), io.path().unwrap());
         let settle = |io: &mut Fixed, tx: &mut TxPath, capture| {
             io.path.capture = Some(capture);
             for _ in 0..2000 {

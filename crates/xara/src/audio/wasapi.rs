@@ -429,8 +429,8 @@ pub struct WasapiIo {
 
 /// PTT by a tone on the right channel (`--ptt tone`, for the Digirig Lite): playback is
 /// stereo, the modem on the left and, while keyed, the tone on the right. The tone is queued
-/// with the audio sample for sample, so it covers the transmission from the PTT lead to the
-/// last of the audio however long the queue and the device take to play it.
+/// with the audio sample for sample, so it covers the transmission from its first sample to
+/// the last of the audio however long the queue and the device take to play it.
 struct Tone {
     keyed: Arc<AtomicBool>,
     hz: u32,
@@ -673,7 +673,7 @@ mod tests {
     }
 
     /// The tone is queued with the audio, sample for sample: it starts with the first sample
-    /// written after PTT is keyed (the PTT lead's silence) and lasts to the last sample
+    /// written after PTT is keyed and lasts to the last sample
     /// written before it is released, so a transmission is keyed for all of its audio
     /// however much the queue and the device hold.
     #[test]
@@ -695,7 +695,7 @@ mod tests {
         write(&[0; 2 * BLOCK], &mut tone);
         let keyed = |r: std::ops::Range<usize>| right[r].chunks(BLOCK).all(|b| b.iter().any(|&v| v != 0));
         assert!(right[..BLOCK].iter().all(|&v| v == 0), "silent before PTT");
-        assert!(keyed(BLOCK..54 * BLOCK), "the tone through the lead and all of the audio");
+        assert!(keyed(BLOCK..54 * BLOCK), "the tone through all of the audio, silence included");
         assert!(right[54 * BLOCK..].iter().all(|&v| v == 0), "silent after PTT");
         // About 0.8 of full scale, at 1 kHz: 2 zero crossings a millisecond.
         let peak = right.iter().map(|v| v.unsigned_abs()).max().unwrap();

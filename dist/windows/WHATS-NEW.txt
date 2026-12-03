@@ -1,8 +1,14 @@
-What's new in Skipwave 1.4.3
+What's new in Skipwave 1.4.4
 ============================
 
 Skipwave is a free modem that VarAC, Winlink Express and Pat use
 exactly as they use VARA.
+
+- The log no longer shows "lead 0" in its TX path line: the PTT lead
+  was removed in 1.4.1, and now its last traces are too.
+
+In 1.4.3
+--------
 
 - The built-in monitor now listens at one bandwidth instead of two:
   the one VarAC sets for its monitor (500 Hz), or Skipwave's own if
