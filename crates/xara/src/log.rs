@@ -22,6 +22,28 @@ pub fn init(name: &'static str, quiet: bool) {
     let _ = NAME.set(name);
     QUIET.store(quiet, Ordering::Relaxed);
     xara_host::set_log(say);
+    log_panics();
+}
+
+/// Writes panics to the log file too: a windowed program's stderr goes nowhere, and a panic
+/// that ends it leaves no Windows crash report, so without this it would vanish without a word.
+fn log_panics() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        let prev = std::panic::take_hook();
+        std::panic::set_hook(Box::new(move |info| {
+            let thread = std::thread::current();
+            let what = format!("{}: PANIC in thread {}: {info}", name(), thread.name().unwrap_or("(unnamed)"));
+            // (try_lock: the panic may have come from a thread writing the log)
+            if let Ok(mut f) = FILE.try_lock() {
+                if let Some(f) = f.as_mut() {
+                    let _ = f.write_all(format!("{} {what}
+", stamp(SystemTime::now())).as_bytes());
+                }
+            }
+            prev(info);
+        }));
+    });
 }
 
 pub fn open(path: &Path) -> io::Result<()> {

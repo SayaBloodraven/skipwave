@@ -1,8 +1,17 @@
-What's new in Skipwave 1.4.4
+What's new in Skipwave 1.4.5
 ============================
 
 Skipwave is a free modem that VarAC, Winlink Express and Pat use
 exactly as they use VARA.
+
+- The log now says why Skipwave closed (VarAC disconnected, the window
+  was closed, VarAC quit, or the modem stopped by itself), records a
+  crash if there is one, and lists each connection from VarAC and how
+  it ended. If Skipwave ever closes when you didn't expect it, the log
+  shows why.
+
+In 1.4.4
+--------
 
 - The log no longer shows "lead 0" in its TX path line: the PTT lead
   was removed in 1.4.1, and now its last traces are too.

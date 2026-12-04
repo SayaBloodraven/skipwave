@@ -110,6 +110,8 @@ impl Modem {
         if self.handle.as_ref().is_some_and(|m| !m.running()) {
             let code = self.handle.take().map_or(0, |m| m.stop());
             self.status = format!("Stopped (exit {code}): {}", self.last_error());
+            let line = format!("skipwave-app: the modem stopped by itself (exit {code}): {}", self.last_error());
+            log_line(self, line);
         }
     }
 }
@@ -163,9 +165,22 @@ fn window_icon(on: bool) -> egui::IconData {
     egui::IconData { rgba: icon::icon_rgba(size, on), width: size, height: size }
 }
 
-/// Stops the modem (PTT released, ports closed) and closes the window.
-fn close(ctx: &egui::Context, modem: &Shared) {
-    lock(modem).stop();
+/// Puts a line in the modem's log file (when it has one) as well as the Log tab.
+fn log_line(modem: &mut Modem, line: String) {
+    xara::log::line(false, format_args!("{line}"));
+    modem.log.push_back(line);
+}
+
+/// Whether the reason for closing is in the log already, so quitting does not add a second.
+static CLOSING_NOTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Stops the modem (PTT released, ports closed) and closes the window, saying why in the log.
+fn close(ctx: &egui::Context, modem: &Shared, why: &str) {
+    CLOSING_NOTED.store(true, std::sync::atomic::Ordering::SeqCst);
+    let mut m = lock(modem);
+    log_line(&mut m, format!("skipwave-app: closing: {why}"));
+    m.stop();
+    drop(m);
     ctx.send_viewport_cmd(egui::ViewportCommand::Close);
     ctx.request_repaint();
 }
@@ -260,7 +275,7 @@ impl App {
         #[cfg(windows)]
         let starter = {
             let (ctx, modem) = (cc.egui_ctx.clone(), app.modem.clone());
-            let watched = xara::parent::watch(move || close(&ctx, &modem));
+            let watched = xara::parent::watch(move || close(&ctx, &modem, "the program that started it quit"));
             xara_ffi::set_kiss_follows_host(watched.is_some());
             if let Some(name) = &watched {
                 lock(&app.modem).log.push_back(format!(
@@ -305,9 +320,8 @@ impl App {
                     }
                     let gone = follow.as_mut().is_some_and(|f| f.let_go(running, xara_ffi::host_connections()));
                     if let Some(f) = follow.take_if(|_| gone) {
-                        m.log.push_back(format!("skipwave-app: {} disconnected from the modem; closing", f.name));
                         drop(m);
-                        close(&ctx, &modem);
+                        close(&ctx, &modem, &format!("{} disconnected from the modem", f.name));
                     } else {
                         drop(m);
                     }
@@ -1296,7 +1310,11 @@ impl eframe::App for App {
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
         // Release PTT and close the ports before quitting.
-        lock(&self.modem).stop();
+        let mut m = lock(&self.modem);
+        if !CLOSING_NOTED.swap(true, std::sync::atomic::Ordering::SeqCst) {
+            log_line(&mut m, "skipwave-app: closing: the window was closed".into());
+        }
+        m.stop();
     }
 }
 

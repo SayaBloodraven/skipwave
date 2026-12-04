@@ -253,14 +253,20 @@ fn serve(
 fn attach(s: TcpStream, port: Port, clients: &Shared, tx: &SyncSender<Input>, hold: &Hold) -> Result<bool, ()> {
     let _ = s.set_nodelay(true);
     let Ok(w) = Writer::spawn(&s) else { return Ok(false) };
+    // Each connection and how it ended, so a log shows which side let go first
+    let at = s.local_addr().map_or(0, |a| a.port());
+    let peer = s.peer_addr().map_or_else(|_| "?".into(), |a| a.to_string());
+    crate::say(format_args!("host: port {at} connected from {peer}"));
     *clients.lock().unwrap().slot(port) = Some(w);
     tx.send(Input::Connected).map_err(drop)?;
-    match port {
+    let why = match port {
         Port::Cmd => read_commands(s, tx),
         Port::Data => read_data(s, tx, hold),
-    }
+    };
     let mut c = clients.lock().unwrap();
     let ended = c.slot(port).is_some();
+    let why = if ended { why } else { Ended::ByModem.to_string() };
+    crate::say(format_args!("host: port {at} ({peer}) {why}"));
     if ended {
         for w in [c.cmd.take(), c.data.take()].into_iter().flatten() {
             w.close();
@@ -269,11 +275,42 @@ fn attach(s: TcpStream, port: Port, clients: &Shared, tx: &SyncSender<Input>, ho
     Ok(ended)
 }
 
-fn read_commands(mut s: TcpStream, tx: &SyncSender<Input>) {
+/// Why a connection's reading stopped
+enum Ended {
+    ByClient,
+    Failed(io::Error),
+    Stopping,
+    ByModem,
+}
+
+impl std::fmt::Display for Ended {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Ended::ByClient => f.write_str("closed by the client"),
+            Ended::Failed(e) => write!(f, "closed: {e}"),
+            Ended::Stopping => f.write_str("closed: the modem is stopping"),
+            Ended::ByModem => f.write_str("closed by the modem"),
+        }
+    }
+}
+
+fn ended(r: io::Result<usize>) -> Result<usize, Ended> {
+    match r {
+        Ok(0) => Err(Ended::ByClient),
+        Ok(n) => Ok(n),
+        Err(e) => Err(Ended::Failed(e)),
+    }
+}
+
+fn read_commands(mut s: TcpStream, tx: &SyncSender<Input>) -> String {
     let mut buf = [0u8; 4096];
     let mut line = Vec::new();
     let mut long = false;
-    while let Ok(n @ 1..) = s.read(&mut buf) {
+    loop {
+        let n = match ended(s.read(&mut buf)) {
+            Ok(n) => n,
+            Err(e) => return e.to_string(),
+        };
         for &b in &buf[..n] {
             match b {
                 b'\r' => {
@@ -284,7 +321,7 @@ fn read_commands(mut s: TcpStream, tx: &SyncSender<Input>) {
                     }
                     let msg = parse(&l).map_or(Input::Wrong(l), Input::Command);
                     if tx.send(msg).is_err() {
-                        return;
+                        return Ended::Stopping.to_string();
                     }
                 }
                 b'\n' => {}
@@ -299,13 +336,16 @@ fn read_commands(mut s: TcpStream, tx: &SyncSender<Input>) {
     }
 }
 
-fn read_data(mut s: TcpStream, tx: &SyncSender<Input>, hold: &Hold) {
+fn read_data(mut s: TcpStream, tx: &SyncSender<Input>, hold: &Hold) -> String {
     let mut buf = vec![0; DATA_CHUNK];
     loop {
         hold.wait();
-        let Ok(n @ 1..) = s.read(&mut buf) else { return };
+        let n = match ended(s.read(&mut buf)) {
+            Ok(n) => n,
+            Err(e) => return e.to_string(),
+        };
         if tx.send(Input::Data(buf[..n].to_vec())).is_err() {
-            return;
+            return Ended::Stopping.to_string();
         }
     }
 }

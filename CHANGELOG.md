@@ -1,5 +1,17 @@
 # Changelog
 
+## Skipwave 1.4.5
+
+- the log says why Skipwave closed, which it never did: "skipwave-app:
+  closing: VarAC disconnected from the modem", "... the window was closed",
+  "... the program that started it quit", or "the modem stopped by itself"
+  with its exit code. A crash is written to the log file too ("PANIC in
+  thread ..."): a windowed program's error output goes nowhere, and Windows
+  keeps no record of a program ending itself
+- each connection to the command, data, monitor and KISS ports is logged, and
+  how it ended: closed by the client, by the modem, or with an error. So a log
+  shows which side let go first
+
 ## Skipwave 1.4.4
 
 - the last of the PTT lead is gone: the audio log's TX path line no longer

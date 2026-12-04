@@ -101,6 +101,8 @@ impl KissServer {
                     }
                 };
                 let _ = s.set_nodelay(true);
+                let peer = s.peer_addr().map_or_else(|_| "?".into(), |a| a.to_string());
+                crate::say(format_args!("KISS: client {id} connected from {peer}"));
                 {
                     let mut g = clients.lock().unwrap();
                     let Some(slot) = g.iter_mut().find(|c| c.is_none()) else { continue };
@@ -140,13 +142,22 @@ impl KissServer {
 fn read(mut s: TcpStream, id: u64, tx: SyncSender<(u8, Vec<u8>)>, clients: Clients) {
     let mut d = Deframer::default();
     let mut buf = vec![0; 4096];
-    while let Ok(n @ 1..) = s.read(&mut buf) {
-        for f in d.feed(&buf[..n]) {
-            if tx.send(f).is_err() {
-                return;
+    let why = loop {
+        match s.read(&mut buf) {
+            Ok(0) => break "closed by the client".to_string(),
+            Ok(n) => {
+                for f in d.feed(&buf[..n]) {
+                    if tx.send(f).is_err() {
+                        return;
+                    }
+                }
             }
+            Err(e) => break format!("closed: {e}"),
         }
-    }
+    };
+    // (dropped by the modem, the slot is already empty)
+    let ours = clients.lock().unwrap().iter().flatten().any(|(i, _)| *i == id);
+    crate::say(format_args!("KISS: client {id} {}", if ours { why.as_str() } else { "closed by the modem" }));
     drop_client(&clients, id);
 }
 
