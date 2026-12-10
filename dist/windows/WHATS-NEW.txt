@@ -1,8 +1,18 @@
-What's new in Skipwave 1.4.5
+What's new in Skipwave 1.4.6
 ============================
 
 Skipwave is a free modem that VarAC, Winlink Express and Pat use
 exactly as they use VARA.
+
+- The Monitor no longer shows a new connection under the wrong
+  station. When it missed the start of someone's call, it could list
+  their link under the station from the link before (for example
+  "IV3VLN → KI5IXX" when IV3VLN was calling you). That looked as if
+  Skipwave had answered somebody else; it hadn't. The modem itself was
+  never affected, only the Monitor's label.
+
+In 1.4.5
+--------
 
 - The log now says why Skipwave closed (VarAC disconnected, the window
   was closed, VarAC quit, or the modem stopped by itself), records a

@@ -110,6 +110,9 @@ struct KeyInfo {
 struct Link {
     answerer: Option<u32>,
     caller: Option<String>,
+    /// The caller's key, from its session header or from the answerer's control frames
+    /// addressed to it, so a header from another caller is known to start a new link.
+    caller_key: Option<u32>,
     comp: Compression,
     /// The earliest and latest times of the link's own frames, in seconds. The decoders hand
     /// over frames a little out of order (a blind control frame after a later data frame),
@@ -155,6 +158,13 @@ impl Link {
     fn saw(&mut self, t: f64) {
         self.start = self.start.min(t);
         self.last = self.last.max(t);
+    }
+
+    /// Whether a session header from `call` (key `key`) belongs to another session than this
+    /// link: the link already has a different caller. Its connect frames may have been
+    /// missed, so the answerer of this link says nothing about the header's.
+    fn other_caller(&self, call: &str, key: u32) -> bool {
+        self.caller.as_deref().is_some_and(|c| c != call) || self.caller_key.is_some_and(|k| k != key)
     }
 
     /// How long the link ran, ending at `end` seconds or its latest frame if that was later.
@@ -866,6 +876,9 @@ impl Monitor {
             l.saw(t);
             l.answerer.get_or_insert(a);
         }
+        if let (Key::Caller(c), Some(l)) = (key, self.link.as_mut()) {
+            l.caller_key.get_or_insert(c);
+        }
         if QRT_ANY.contains(&d.code) && self.link.is_some() {
             self.end_link(t3, "QRT");
         }
@@ -930,9 +943,14 @@ impl Monitor {
         if let Some(Header { call, flags: fl, start }) = header(b) {
             let comp = Compression::from_flags(fl);
             let t = t3 as f64 / FS3;
+            let key = call_hash(call.as_bytes());
+            if self.link.as_ref().is_some_and(|l| l.other_caller(&call, key)) {
+                self.end_link(t3, "new connect");
+            }
             let link = self.link.get_or_insert_with(|| Link { start: t, last: t, ..Link::default() });
             link.saw(t);
             link.caller = Some(call.clone());
+            link.caller_key = Some(key);
             link.comp = comp;
             let answerer = link.answerer.map_or("?".into(), |a| self.name(Key::Answerer(a)));
             let marker_ok = marker == term_marker(call.as_bytes()) || full;
@@ -1049,5 +1067,21 @@ mod tests {
         assert_eq!(l.secs(95.0), 15.0, "an end reported before the latest frame");
         let one = Link { start: 100.0, last: 100.0, ..Link::default() };
         assert_eq!(one.secs(90.0), 0.0);
+    }
+
+    /// Seen on air 2026-12-10: the monitor followed N0PQ's link with KI5IXX, missed
+    /// IV3VLN's connect frames, and showed IV3VLN's header as "IV3VLN → KI5IXX".
+    #[test]
+    fn a_header_from_another_caller_is_another_link() {
+        use xara_phy::call::call_hash;
+        let (n0pq, iv3vln) = (call_hash(b"N0PQ"), call_hash(b"IV3VLN"));
+        let heard = Link { answerer: Some(call_hash(b"KI5IXX")), caller_key: Some(n0pq), ..Link::default() };
+        assert!(heard.other_caller("IV3VLN", iv3vln));
+        assert!(!heard.other_caller("N0PQ", n0pq));
+        let with_header = Link { caller: Some("N0PQ".into()), caller_key: Some(n0pq), ..Link::default() };
+        assert!(with_header.other_caller("IV3VLN", iv3vln));
+        assert!(!with_header.other_caller("N0PQ", n0pq), "a repeated header is the same link");
+        let connect_only = Link { answerer: Some(call_hash(b"N1AMD")), ..Link::default() };
+        assert!(!connect_only.other_caller("IV3VLN", iv3vln), "the header after its own connect frames");
     }
 }

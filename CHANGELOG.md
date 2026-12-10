@@ -1,5 +1,14 @@
 # Changelog
 
+## Skipwave 1.4.6
+
+- the built-in monitor no longer pins a new caller's session header on the
+  link it was already following: when it had missed a caller's connect
+  frames, the header showed as "IV3VLN → KI5IXX" (seen on air 2026-12-10),
+  the answerer of the link before, which reads as if Skipwave answered
+  someone else. A header from another caller now ends that link ("ended
+  (new connect)") and starts a new one. The modem was never affected
+
 ## Skipwave 1.4.5
 
 - the log says why Skipwave closed, which it never did: "skipwave-app:
