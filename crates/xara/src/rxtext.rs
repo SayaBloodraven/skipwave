@@ -70,14 +70,7 @@ impl RxText {
     /// A broadcast frame this station decoded: a VarAC beacon as its call and grid square,
     /// an AX.25 frame (VarAC's broadcast messages) as sender, addressee and text.
     pub fn kiss(&mut self, cmd: u8, frame: &[u8]) -> String {
-        let s = if let Some(b) = crate::monitor::live::varac_beacon(cmd, frame) {
-            format!("VarAC beacon {} {}", b.call, b.grid)
-        } else if let Some((from, to, info)) = ax25_ui(frame) {
-            format!("{from} → {to}: {}", render(info, false).trim_end())
-        } else {
-            format!("[KISS {} bytes] {}", frame.len(), printable(frame).trim_end())
-        };
-        self.line(s)
+        self.line(describe_kiss(cmd, frame))
     }
 
     /// Other stations' links, their data and their CQs, from one of the monitor's lines.
@@ -173,6 +166,28 @@ fn text_share(d: &[u8]) -> f64 {
     ok as f64 / total.max(1) as f64
 }
 
+/// A broadcast frame in words: a VarAC beacon as its call and grid square, an AX.25 frame
+/// (VarAC's broadcast messages) as sender, addressee and text, anything else as its text.
+pub fn describe_kiss(cmd: u8, frame: &[u8]) -> String {
+    if let Some(b) = crate::monitor::live::varac_beacon(cmd, frame) {
+        format!("VarAC beacon {} {}", b.call, b.grid)
+    } else if let Some((from, to, info)) = ax25_ui(frame) {
+        format!("{from} → {to}: {}", render(info, false).trim_end())
+    } else {
+        format!("[KISS {} bytes] {}", frame.len(), printable(frame).trim_end())
+    }
+}
+
+/// A broadcast the host asked to send, for the log: what [`describe_kiss`] makes of it,
+/// on one line and cut to `max` characters.
+pub fn kiss_preview(cmd: u8, frame: &[u8], max: usize) -> String {
+    let s = describe_kiss(cmd, frame).replace('\n', " ⏎ ");
+    match s.char_indices().nth(max) {
+        Some((i, _)) => format!("{}…", &s[..i]),
+        None => s,
+    }
+}
+
 /// Renders one chunk of session data.
 pub fn render(d: &[u8], winlink: bool) -> String {
     if d.is_empty() {
@@ -210,6 +225,19 @@ fn printable(d: &[u8]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// What a broadcast the host asked for looks like in the log: one line, cut short.
+    #[test]
+    fn a_host_broadcast_is_previewed_on_one_line() {
+        let a = |c: &str, x: u8| {
+            c.bytes().chain(std::iter::repeat(b' ')).take(6).map(|b| b << 1).chain([x]).collect::<Vec<_>>()
+        };
+        let mut ui = [a("CQ", 0x60), a("N1AMD", 0x61)].concat();
+        ui.extend(b"\x03\xf0hello\rsecond line");
+        assert_eq!(kiss_preview(0, &ui, 80), "N1AMD → CQ: hello ⏎ second line");
+        let long = kiss_preview(0, &[b"x".repeat(200).as_slice()].concat(), 10);
+        assert!(long.ends_with('…') && long.chars().count() == 11, "{long}");
+    }
 
     #[test]
     fn chat_text_reads_as_text() {

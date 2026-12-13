@@ -1,8 +1,19 @@
-What's new in Skipwave 1.4.6
+What's new in Skipwave 1.4.7
 ============================
 
 Skipwave is a free modem that VarAC, Winlink Express and Pat use
 exactly as they use VARA.
+
+- The log now shows what VarAC asks Skipwave to broadcast (a beacon,
+  a message and who it's to), so if a transmission ever goes out that
+  you don't remember sending, the log says what it was.
+
+- The waterfall no longer turns solid white when you narrow the
+  receive filter in your radio or SDR program. Only the colours
+  changed, not the decoding.
+
+In 1.4.6
+--------
 
 - The Monitor no longer shows a new connection under the wrong
   station. When it missed the start of someone's call, it could list

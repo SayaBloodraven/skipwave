@@ -117,8 +117,9 @@ pub(crate) fn waterfall(w: &Waterfall) -> String {
         .end()
 }
 
-pub(crate) fn waterfall_row(row: &[u8]) -> Vec<u8> {
-    let mut b = vec![WATERFALL_ROW, 0];
+/// The row type, the noise level its colours start from, the number of bins, the bins.
+pub(crate) fn waterfall_row(row: &[u8], noise: u8) -> Vec<u8> {
+    let mut b = vec![WATERFALL_ROW, noise];
     b.extend_from_slice(&(row.len() as u16).to_le_bytes());
     b.extend_from_slice(row);
     b

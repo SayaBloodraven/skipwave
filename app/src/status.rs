@@ -135,7 +135,6 @@ pub struct Live {
     pub monitor: VecDeque<MonitorLine>,
     row_type: Option<u8>,
     step: f64,
-    noise: Option<f64>,
     ptt: bool,
 }
 
@@ -168,7 +167,6 @@ impl Live {
                 self.span = n("span").unwrap_or(self.span);
                 self.step = n("step").unwrap_or(0.5);
                 self.rows.clear();
-                self.noise = None;
             }
             "status" => {
                 self.now = n("ts").unwrap_or(self.now);
@@ -235,7 +233,7 @@ impl Live {
     }
 
     /// One binary message: a waterfall row of levels (`step` dB each), coloured as the web
-    /// UI colours it: from 6 dB under the noise floor (its 20th percentile, smoothed) over 50 dB.
+    /// UI colours it: from 6 dB under the noise level the modem sends with the row, over 50 dB.
     fn row(&mut self, b: &[u8]) {
         if b.len() < 4 || Some(b[0]) != self.row_type {
             return;
@@ -245,11 +243,7 @@ impl Live {
         if n == 0 {
             return;
         }
-        let mut sorted = v.to_vec();
-        sorted.sort_unstable();
-        let p20 = f64::from(sorted[n / 5]);
-        let noise = self.noise.map_or(p20, |x| x * 0.95 + p20 * 0.05);
-        self.noise = Some(noise);
+        let noise = f64::from(b[1]);
         let step = if self.step > 0.0 { self.step } else { 0.5 };
         let (lo, range) = (noise - 6.0 / step, 50.0 / step);
         let mut row: Vec<[u8; 3]> =
@@ -435,7 +429,7 @@ mod tests {
         let msg = |l: &mut Live, m: &str| l.message(&serde_json::from_str(m).unwrap());
         msg(&mut l, r#"{"t":"hello","span":3000}"#);
         msg(&mut l, r#"{"t":"waterfall","row":1,"span":3000,"bins":4,"floor":-120,"step":0.5,"rate":10}"#);
-        l.row(&[1, 0, 4, 0, 10, 10, 10, 200]);
+        l.row(&[1, 10, 4, 0, 10, 10, 10, 200]);
         assert_eq!((l.rows.len(), l.rows[0].len(), l.rows_seen), (1, 4, 1));
         assert_eq!(l.rows[0][3], [255, 255, 255]);
         l.row(&[2, 0, 1, 0, 9]);

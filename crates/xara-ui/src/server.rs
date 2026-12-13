@@ -2,7 +2,7 @@ use crate::bus::Source;
 use crate::messages::{self, Info};
 use crate::settings::{self, Settings};
 use crate::telemetry::{Control, Controller, Feed};
-use crate::waterfall::Waterfall;
+use crate::waterfall::{Noise, Waterfall};
 use crate::ws;
 use std::collections::VecDeque;
 use std::io::{self, Read, Write};
@@ -152,6 +152,7 @@ static NEXT_ID: AtomicU64 = AtomicU64::new(1);
 
 struct Audio {
     wf: Waterfall,
+    noise: Noise,
     wanted: bool,
     rows: Vec<Vec<u8>>,
 }
@@ -163,6 +164,7 @@ impl Audio {
             self.wanted = want;
             src.want_audio(want);
             self.wf.reset();
+            self.noise = Noise::default();
             src.audio(&mut |_| {});
         }
     }
@@ -178,7 +180,7 @@ impl Audio {
                 wf.feed(block, rows);
             }
         });
-        self.rows.iter().map(|r| messages::waterfall_row(r)).collect()
+        self.rows.iter().map(|r| messages::waterfall_row(r, self.noise.next(r))).collect()
     }
 }
 
@@ -338,7 +340,7 @@ fn accept(l: TcpListener, joins: Sender<Msg>, ctx: Arc<Ctx>) {
 fn hub(mut src: impl Source, mut controls: Option<Box<dyn Controls>>, info: Info, msgs: Receiver<Msg>) {
     let mut clients: Vec<Client> = Vec::new();
     let mut history: VecDeque<String> = VecDeque::new();
-    let mut audio = Audio { wf: Waterfall::new(info.span_hz), wanted: false, rows: Vec::new() };
+    let mut audio = Audio { wf: Waterfall::new(info.span_hz), noise: Noise::default(), wanted: false, rows: Vec::new() };
     let mut next = Instant::now() + TICK;
     let mut ticks = 0u32;
     loop {

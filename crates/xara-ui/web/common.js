@@ -137,7 +137,6 @@ class Waterfall {
     this.span = null;
     this.rowType = null;
     this.step = 0.5;
-    this.noise = null;
     this.passband = null;
     this.ptt = false;
     this.img = null;
@@ -167,7 +166,6 @@ class Waterfall {
   }
 
   reset(span) {
-    this.noise = null;
     this.stamps = [];
     this.span = span;
     this.drawAxis();
@@ -193,9 +191,8 @@ class Waterfall {
     if (b[0] !== this.rowType || !this.on) return;
     const n = b[2] | (b[3] << 8);
     const v = b.subarray(4, 4 + n);
-    const p20 = Uint8Array.from(v).sort()[Math.floor(n * 0.2)];
-    this.noise = this.noise === null ? p20 : this.noise * 0.95 + p20 * 0.05;
-    const lo = this.noise - 6 / this.step, range = 50 / this.step;
+    // b[1] is the noise level inside the radio's filter, worked out by the modem.
+    const lo = b[1] - 6 / this.step, range = 50 / this.step;
     const c = this.canvas;
     const g = c.getContext("2d");
     if (c.width !== n) c.width = n;

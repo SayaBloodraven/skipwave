@@ -1,5 +1,22 @@
 # Changelog
 
+## Skipwave 1.4.7
+
+- each broadcast the host hands over on the KISS port is logged with a short
+  preview: "host KISS cmd 02, 20 B: VarAC beacon N1AMD EN83FB", or an AX.25
+  message as sender, addressee and text. On 2026-12-10 VarAC sent a second,
+  two-frame broadcast right after an Advanced beacon, and nothing showed what
+  it was. Skipwave never starts a broadcast itself; now the log says what it
+  was asked to send. (Checked against VARA HF 4.9.3: it reports PENDING and
+  CANCELPENDING around its own KISS broadcasts too, so VarAC's "incoming
+  connection request" during one is not a Skipwave fault)
+
+- the waterfall's colours start from the noise inside the radio's filter. With a
+  receive filter narrower than the waterfall (1216-1775 Hz of 3000) most of a
+  row is the filter's stopband, which was taken for the noise, and the band
+  noise inside was drawn white. Rows from a receiver muted during transmit no
+  longer move the level either. Display only: decoding is unchanged
+
 ## Skipwave 1.4.6
 
 - the built-in monitor no longer pins a new caller's session header on the

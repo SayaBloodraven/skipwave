@@ -27,6 +27,8 @@ const ALIVE_EVERY: Time = 60 * SECOND;
 const LINK_HOLD: Time = 15 * SECOND;
 const HOST_INPUTS_PER_CALL: usize = 32;
 const KISS_FRAMES_PER_CALL: usize = 16;
+/// How much of a broadcast the host asked for is written to the log.
+const KISS_PREVIEW: usize = 80;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Tuner {
@@ -156,6 +158,13 @@ impl<M: Modem> Tnc<M> {
                 self.station.set_kiss_rx(k.has_clients());
             }
             for (cmd, data) in k.input.try_iter().take(KISS_FRAMES_PER_CALL) {
+                // What the host asked to broadcast, so a transmission nobody remembers
+                // sending can be identified from the log.
+                self.trace(&format!(
+                    "host KISS cmd {cmd:02x}, {} B: {}",
+                    data.len(),
+                    crate::rxtext::kiss_preview(cmd, &data, KISS_PREVIEW)
+                ));
                 let Some(cmd) = kiss::Command::from_byte(cmd) else { continue };
                 if !self.station.kiss(cmd, data) {
                     self.trace("Exceeded KISS buffer");

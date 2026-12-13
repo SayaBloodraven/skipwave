@@ -81,6 +81,52 @@ impl Waterfall {
     }
 }
 
+/// Levels up to this (-110 dBFS a bin) are not a band's noise: the radio's filter, or the
+/// radio muted, left nothing there.
+const CUT: u8 = 40;
+/// A filter's stopband is this far (30 dB) below what it passes.
+const DEEP: u8 = 60;
+/// Rows with nothing in them (35 s) after which they are taken for the new noise level, not
+/// for a receiver muted while this station transmits.
+const MUTED_ROWS: u32 = 400;
+
+/// The noise level the waterfall's colours start from: the 20th percentile of a row, smoothed.
+/// With a filter in the radio narrower than the waterfall most of a row is the stopband, and
+/// the noise inside the filter, 60 dB above it, was drawn white like the strongest signal. So
+/// only the bins the filter passes count.
+#[derive(Default)]
+pub struct Noise {
+    level: Option<f64>,
+    muted: u32,
+}
+
+impl Noise {
+    pub fn next(&mut self, row: &[u8]) -> u8 {
+        let mut v = row.to_vec();
+        v.sort_unstable();
+        let Some(&p20) = v.get(v.len() / 5) else { return 0 };
+        let p95 = v[v.len() * 19 / 20];
+        self.muted = if p95 <= CUT { self.muted.saturating_add(1) } else { 0 };
+        if (1..MUTED_ROWS).contains(&self.muted) {
+            return self.level.map_or(p20, |x| x.round() as u8);
+        }
+        let filtered = p20 <= CUT && p95 - p20 > DEEP;
+        let now = f64::from(if filtered {
+            let passed = &v[v.partition_point(|&x| x <= CUT.max(p95 - DEEP))..];
+            passed[passed.len() / 5]
+        } else {
+            p20
+        });
+        let level = self.level.map_or(now, |x| {
+            // A signal can fill the whole filter: follow it up slowly, so it isn't taken for noise.
+            let a = if filtered && now > x { 0.005 } else { 0.05 };
+            x + (now - x) * a
+        });
+        self.level = Some(level);
+        level.round() as u8
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -116,6 +162,47 @@ mod tests {
         let mut rows = Vec::new();
         w.feed(&tone(4500.0, 0.1, NFFT), &mut rows);
         assert_eq!(peak(&rows[0]).0, 384);
+    }
+
+    /// A row of `noise` with a ragged top, `cut` outside the bins `pass`.
+    fn noisy(noise: u8, pass: std::ops::Range<usize>, cut: u8) -> Vec<u8> {
+        (0..BINS).map(|i| if pass.contains(&i) { noise + (i * 7 % 20) as u8 } else { cut + (i % 8) as u8 }).collect()
+    }
+
+    #[test]
+    fn noise_is_measured_inside_the_radios_filter() {
+        // 1216-1775 Hz of 3000, as a ZeusSDR filter left it: noise at -70 dB, nothing beside it.
+        let mut n = Noise::default();
+        let narrow = noisy(120, 207..303, 0);
+        assert!((120..=126).contains(&n.next(&narrow)));
+        // A signal that fills the filter for 5 s stays well above the noise level...
+        let signal = noisy(180, 207..303, 0);
+        let up = (0..58).map(|_| n.next(&signal)).last().unwrap();
+        assert!(up < 142, "{up}");
+        // ...and the level is soon back once it ends.
+        let down = (0..58).map(|_| n.next(&narrow)).last().unwrap();
+        assert!(down <= 126, "{down}");
+    }
+
+    #[test]
+    fn noise_without_a_filter_is_the_rows_20th_percentile() {
+        let mut n = Noise::default();
+        let mut row = noisy(100, 0..BINS, 0);
+        row[200..290].fill(230); // a strong signal, 500 Hz wide
+        let mut v = row.clone();
+        v.sort_unstable();
+        assert_eq!(n.next(&row), v[BINS / 5]);
+    }
+
+    #[test]
+    fn noise_is_kept_while_the_receiver_is_muted() {
+        let mut n = Noise::default();
+        let level = n.next(&noisy(100, 0..BINS, 0));
+        let muted = vec![0; BINS];
+        assert!((0..300).all(|_| n.next(&muted) == level));
+        let last = (0..400).map(|_| n.next(&muted)).last().unwrap();
+        assert!(last < 5, "audio that stays this quiet is the new level: {last}");
+        assert_eq!((Noise::default().next(&muted), Noise::default().next(&[])), (0, 0));
     }
 
     #[test]

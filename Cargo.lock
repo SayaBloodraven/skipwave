@@ -724,7 +724,7 @@ checksum = "589f6da84c646204747d1270a2a5661ea66ed1cced2631d546fdfb155959f9ec"
 
 [[package]]
 name = "xara"
-version = "1.4.6"
+version = "1.4.7"
 dependencies = [
  "alsa-sys",
  "asio-sys",
@@ -742,7 +742,7 @@ dependencies = [
 
 [[package]]
 name = "xara-arq"
-version = "1.4.6"
+version = "1.4.7"
 dependencies = [
  "miniz_oxide",
  "xara-host",
@@ -752,7 +752,7 @@ dependencies = [
 
 [[package]]
 name = "xara-ffi"
-version = "1.4.6"
+version = "1.4.7"
 dependencies = [
  "xara",
  "xara-ui",
@@ -760,7 +760,7 @@ dependencies = [
 
 [[package]]
 name = "xara-host"
-version = "1.4.6"
+version = "1.4.7"
 dependencies = [
  "libc",
  "windows-sys 0.61.2",
@@ -769,7 +769,7 @@ dependencies = [
 
 [[package]]
 name = "xara-phy"
-version = "1.4.6"
+version = "1.4.7"
 dependencies = [
  "num-complex",
  "rustfft",
@@ -778,11 +778,11 @@ dependencies = [
 
 [[package]]
 name = "xara-testkit"
-version = "1.4.6"
+version = "1.4.7"
 
 [[package]]
 name = "xara-ui"
-version = "1.4.6"
+version = "1.4.7"
 dependencies = [
  "libc",
  "rustfft",
