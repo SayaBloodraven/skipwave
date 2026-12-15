@@ -180,12 +180,19 @@ impl FskEngine {
         let noise = median(&below) + 1e-12;
         let mut llr = Vec::with_capacity(self.l.n() as usize);
         let mut m = vec![0.0; self.tones];
+        // Each symbol's strongest tone, to tell a burst from another station from the frame.
+        let peak = |r: usize| (0..self.tones).map(|v| rows[r][self.tone(r, GRAY[v])]).fold(0.0, f64::max);
+        let peaks: Vec<f64> = (0..rows.len()).filter(|&r| !self.is_pilot[r]).map(peak).collect();
+        let typical = if peaks.is_empty() { 0.0 } else { median(&peaks) };
+        let weight: Vec<f64> = (0..rows.len()).map(|r| burst_weight(peak(r), typical)).collect();
         for (r, row) in rows.iter().enumerate() {
             if self.is_pilot[r] {
                 continue;
             }
+            let edge = r.saturating_sub(BURST_EDGE)..(r + BURST_EDGE + 1).min(rows.len());
+            let w = weight[edge].iter().copied().fold(1.0, f64::min);
             for (v, mv) in m.iter_mut().enumerate() {
-                *mv = row[self.tone(r, GRAY[v])] / (noise * 10.0);
+                *mv = w * row[self.tone(r, GRAY[v])] / (noise * 10.0);
             }
             energy_llrs(&m, self.l.bps, &mut llr);
         }
@@ -279,4 +286,21 @@ impl FskEngine {
             shape: super::Shape::Bands,
         })
     }
+}
+
+/// How far above the frame's typical symbol (9 dB) a symbol may come in before it is taken for
+/// another station's signal on top of this one, a link's acknowledgement say, rather than this
+/// frame. A burst like that read as this frame floods the decoder with confident wrong bits
+/// and sinks a frame the rest of which is fine (KC4AP's broadcast on 12-15, which VARA read).
+/// HF fading (Rayleigh) all but never lifts a symbol that far above the frame's median.
+const BURST: f64 = 8.0;
+/// How steeply a symbol above BURST loses its say: (BURST typical / e)^3, next to nothing for
+/// a burst well above the frame, as if those symbols were missing.
+const BURST_FALL: i32 = 3;
+/// Symbols either side of a burst that share its weight: its rise and fall spill into them.
+const BURST_EDGE: usize = 6;
+
+/// The weight of a symbol whose strongest tone is `e` against the frame's typical `typical`.
+fn burst_weight(e: f64, typical: f64) -> f64 {
+    if typical <= 0.0 || e <= BURST * typical { 1.0 } else { (BURST * typical / e).powi(BURST_FALL) }
 }

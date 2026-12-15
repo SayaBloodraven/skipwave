@@ -473,3 +473,50 @@ fn a_frame_just_before_the_one_wanted_does_not_hide_it() {
     }
     assert!(fails.is_empty(), "{fails:?}");
 }
+
+#[test]
+fn a_short_burst_from_another_station_does_not_sink_a_frame() {
+    // KC4AP's broadcast on 12-15: about 3/4 s of another station's signal, 15 dB above it, came
+    // in on top of the last part of the frame. VARA read it; the burst, taken for this frame,
+    // used to flood the decoder with confident wrong bits.
+    let bw = Bandwidth::Hz500;
+    let m = Modulator::new(bw);
+    let mut fails = Vec::new();
+    for rec in [1, 2].map(|n| Record::new(n).unwrap()) {
+        let mut rng = Rng::new(41);
+        for trial in 0..4 {
+            let n = bw.level(rec).frame_bytes() as usize;
+            let want = random_frame(&mut rng, n);
+            let other = random_frame(&mut rng, n);
+            let a = normalise(&m.transmission(rec, &[&want], &mut |k| rng.below(k)));
+            let b = normalise(&m.transmission(rec, &[&other], &mut |k| rng.below(k)));
+            let a0 = 96000usize;
+            let mut x = vec![0.0; a0 + a.len() + 96000];
+            for (i, v) in a.iter().enumerate() {
+                x[a0 + i] += v;
+            }
+            // 0.75 s of the other station, 15 dB up, three quarters of the way through.
+            let b0 = a0 + a.len() * 3 / 4 - 18000;
+            for (i, v) in b[48000..48000 + 36000].iter().enumerate() {
+                x[b0 + i] += v * 10f64.powf(15.0 / 20.0);
+            }
+            // About -9 dB S/N in 2500 Hz, -15 on VARA's scale: an easy read but for the burst.
+            for v in &mut x {
+                *v += 1.1 * rng.gauss();
+            }
+            let mut rx = Receiver::new(bw, &[], 1, None);
+            rx.confirm_end = false;
+            rx.retry_failed = true;
+            let head = a0 - 4800;
+            let mut ev = run(&mut rx, &x[..head]);
+            rx.expect_from(&[rec], Some(1), head as i64);
+            ev.extend(run(&mut rx, &x[head..]));
+            if decoded(&ev) != [want.clone()] {
+                fails.push((rec.get(), trial));
+            }
+        }
+    }
+    // Every one of these failed before; a burst on the frame's pilots can still pull its
+    // timing off, so a few may.
+    assert!(fails.len() <= 2, "{fails:?}");
+}
