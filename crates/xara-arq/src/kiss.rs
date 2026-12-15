@@ -106,6 +106,39 @@ pub fn decode(buf: &[u8]) -> Option<(Command, Vec<u8>)> {
     }
 }
 
+/// The level single-frame broadcasts of more than a few characters go out at: VarAC's beacons
+/// and its short AX.25 messages.
+pub const LONE_LEVEL: Record = L2;
+
+/// The broadcast in `f`, a frame decoded without the control frame that announces broadcasts,
+/// if it can only be one, whole, on its own.
+///
+/// A link's frame looks like a broadcast's but is always either full or marked the last of
+/// its turn; a broadcast that fits one frame with room to spare is neither. The last piece of
+/// a longer broadcast is neither too, but carries a queue hint, or else has no calls where an
+/// AX.25 frame has them.
+pub fn lone_broadcast(f: &[u8], level: Record) -> Option<(Command, Vec<u8>)> {
+    if level != LONE_LEVEL || f.len() != frame_len(level) {
+        return None;
+    }
+    let (ctrl, last, full) = Control::from_byte(f[f.len() - 3]);
+    if last || full || ctrl.compressed || ctrl.hint != 0 {
+        return None;
+    }
+    let Push::Done(b) = Reassembler::default().push(f, level) else { return None };
+    let (cmd, data) = decode(&b)?;
+    let fits = match cmd {
+        Command::Generic => b[0] & 0xFE == 0x20 && !data.is_empty(),
+        Command::Ax25 | Command::Ax25Long => ax25::has_calls(&data, cmd),
+    };
+    fits.then_some((cmd, data))
+}
+
+/// Whether `f` is a piece of a longer broadcast with more to follow.
+pub fn has_more(f: &[u8]) -> bool {
+    f.first().is_some_and(|b| b & 0x80 != 0)
+}
+
 const L2: Record = Record::new(2).unwrap();
 const L4: Record = Record::new(4).unwrap();
 

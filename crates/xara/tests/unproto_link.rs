@@ -197,3 +197,46 @@ fn vara_lab_captures() {
         assert_eq!(lines, want_cq, "{run}");
     }
 }
+
+/// Broadcasts whose announcement was lost on the air are handed over; announced ones once,
+/// not twice; and none of it without a KISS client.
+#[test]
+fn a_broadcast_without_its_announcement_is_delivered() {
+    use xara_arq::kiss;
+    use xara_phy::hf::ctrl::{Fmt, frame_audio, leadin_grids};
+    use xara_phy::hf::frame::Control;
+    use xara_phy::hf::tx::Modulator;
+    let beacon = b"20KEM63EHW4JBB      ".to_vec();
+    let (level, fields) = kiss::fragments(&kiss::encode(Command::Generic, &beacon).unwrap()).unwrap();
+    let frame = kiss::frame(&fields[0], level, Control::default(), 0x81);
+    let mut rng = air::Rng(9);
+    let data = Modulator::new(kiss::BW).transmission(level, &[&frame], &mut |n| n / 2);
+    let head = frame_audio(&leadin_grids(), &kiss::unproto_codebook(), Fmt::F0, kiss::code_for_level(level), 0);
+    for (client, announced, bw) in [
+        (true, false, Bandwidth::Hz500),
+        (true, false, Bandwidth::Hz2300),
+        (true, true, Bandwidth::Hz500),
+        (false, false, Bandwidth::Hz500),
+    ] {
+        let mut x = vec![0.0; 96_000];
+        x.extend(head.iter().map(|v| if announced { *v } else { 0.0 }));
+        x.extend(data.iter());
+        x.extend(vec![0.0; 96_000]);
+        let x: Vec<f64> = x.iter().map(|v| 0.1 * v + 0.01 * rng.gauss()).collect();
+        let mut st = Station::new(Config::new(bw, "N1CALL"), Options::default());
+        st.set_kiss_rx(client);
+        let (mut got, mut sn, mut out) = (Vec::new(), 0, vec![0.0; BLOCK]);
+        for c in x.chunks_exact(BLOCK) {
+            st.process(c, &mut out);
+            while let Some(r) = st.pop() {
+                match r {
+                    Report::Kiss(cmd, d) => got.push((cmd, d)),
+                    Report::Host(HostEvent::Sn(_)) => sn += 1,
+                    _ => {}
+                }
+            }
+        }
+        let want = if client { vec![(Command::Generic, beacon.clone())] } else { Vec::new() };
+        assert_eq!((got, sn), (want, usize::from(client)), "client {client} announced {announced} {bw:?}");
+    }
+}

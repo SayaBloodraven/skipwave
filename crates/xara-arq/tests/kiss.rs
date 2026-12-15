@@ -325,3 +325,49 @@ fn reassembly_ignores_the_announced_count() {
     let got: Vec<Push> = frames.iter().map(|f| r.push(f, L4)).collect();
     assert_eq!(got.last(), Some(&Push::Done(data)));
 }
+
+/// A broadcast read without the control frame announcing it: whole ones are known for what
+/// they are, and nothing else is taken for one.
+#[test]
+fn lone_broadcasts_are_told_from_everything_else() {
+    use xara_phy::hf::frame::build_frame;
+    let l2 = kiss::LONE_LEVEL;
+    let frames = |cmd, data: &[u8]| {
+        let (level, fields) = kiss::fragments(&kiss::encode(cmd, data).unwrap()).unwrap();
+        let n = fields.len();
+        let f: Vec<Vec<u8>> = fields.iter().map(|f| kiss::frame(f, level, Control::default(), 0x81)).collect();
+        (level, n, f)
+    };
+    let beacon = b"20KEM63EHW4JBB      ";
+    let (level, n, f) = frames(Command::Generic, beacon);
+    assert_eq!((level, n), (l2, 1));
+    assert_eq!(kiss::lone_broadcast(&f[0], l2), Some((Command::Generic, beacon.to_vec())));
+    // N8CMB to VO1CBL, "<SMP>", as heard 2026-12-13 06:39 UTC.
+    let smp = common::hex("9c70869a84404060ac9e62868498406103f03c534d503e");
+    let (level, n, f) = frames(Command::Ax25Long, &smp);
+    assert_eq!((level, n), (l2, 1));
+    assert_eq!(kiss::lone_broadcast(&f[0], l2), Some((Command::Ax25Long, smp)));
+
+    // A link's frames: full, or the last of their turn.
+    let room = kiss::payload_field(l2);
+    let text = [&b"!d"[..], &[0x55; 64]].concat();
+    for (data, last) in [(&text[..room], None), (&text[..room - 1], Some(4)), (&f[0][..19], Some(4))] {
+        let g = build_frame(kiss::frame_len(l2), data, Control::default(), last, 0x81);
+        assert_eq!(kiss::lone_broadcast(&g, l2), None, "{data:x?} {last:?}");
+    }
+    // The pieces of an AX.25 message too long for one frame, at whatever length its end has.
+    for extra in 4..60 {
+        let mut m = common::hex("9c70869a84404060ac9e62868498406103f0");
+        m.extend((0..extra).map(|i| b"QRV 7105 tonight 73 de VO1CBL "[i % 30]));
+        for f in split_at(&kiss::encode(Command::Ax25Long, &m).unwrap().bytes, l2) {
+            assert_eq!(kiss::lone_broadcast(&f, l2), None, "{extra}");
+        }
+    }
+}
+
+/// `b` in pieces at `level`, if it takes more than one.
+fn split_at(b: &[u8], level: Record) -> Vec<Vec<u8>> {
+    let n = kiss::fragment_count(b.len(), level);
+    let fields = if n > 1 { kiss::split(b, n, kiss::payload_field(level)) } else { Vec::new() };
+    fields.iter().map(|f| kiss::frame(f, level, Control::default(), 0x81)).collect()
+}

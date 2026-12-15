@@ -405,3 +405,22 @@ fn fsk_bands_fill_the_box_through_noise() {
     let (median, edge) = (y[y.len() / 2], y.iter().filter(|&&v| v >= 0.95).count() * 100 / y.len());
     assert!(median > 0.97 && edge > 70, "median {median}, {edge}% at the edge");
 }
+
+/// After an announcement the search starts where it ends. A false sync before that point
+/// once held the search off past the announced frame's start.
+#[test]
+fn nothing_before_the_start_given_is_searched() {
+    let mut rng = Rng::new(12);
+    let bw = Bandwidth::Hz500;
+    let rec = Record::new(2).unwrap();
+    let m = Modulator::new(bw);
+    let frames = [0, 1].map(|_| random_frame(&mut rng, bw.level(rec).frame_bytes() as usize));
+    let [a, b] = [&frames[0], &frames[1]].map(|f| burst(&mut rng, &m, rec, &[f], 0.002));
+    for (from, want) in [(i64::MIN, &frames[..]), (a.len() as i64, &frames[1..])] {
+        let mut rx = Receiver::new(bw, &[], 1, None);
+        rx.confirm_end = false;
+        run(&mut rx, &a);
+        rx.expect_from(&[rec], Some(1), from);
+        assert_eq!(decoded(&run(&mut rx, &b)), want, "from {from}");
+    }
+}

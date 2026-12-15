@@ -26,6 +26,10 @@ const KISS_SALT: u64 = 0x6B69_7373;
 struct Unproto {
     bc: Broadcast,
     rx: Receiver,
+    /// Reads broadcast frames whose announcement was lost.
+    lone: Receiver,
+    /// End of the last announcement taken.
+    announced: Time,
     entries: Vec<CtrlEntry>,
     codes: Vec<u32>,
     cb: Codebook,
@@ -42,9 +46,13 @@ impl Unproto {
         let entries = kiss::unproto_entries(&cb);
         let mut rx = Receiver::idle(kiss::BW);
         rx.confirm_end = false;
+        let mut lone = Receiver::idle(kiss::BW);
+        lone.confirm_end = false;
         Self {
             bc: Broadcast::new(seed ^ KISS_SALT),
             rx,
+            lone,
+            announced: 0,
             entries,
             codes: Vec::new(),
             cb,
@@ -131,6 +139,8 @@ impl Station {
             self.un.rx.set_ctrl_entries((!e.is_empty()).then_some(&e[..]));
             self.un.codes = codes;
         }
+        let lone: &[Record] = if listening && self.un.bc.kiss_rx { &[kiss::LONE_LEVEL] } else { &[] };
+        self.un.lone.expect(lone, Some(1));
         let ctx = broadcast::Ctx {
             idle: self.idle() && !self.c.tx.ptt() && !self.c.tx.tuning(),
             bw500: self.c.cfg.bw == Bandwidth::Hz500,
@@ -151,10 +161,13 @@ impl Station {
                 broadcast::Event::CancelPending => self.c.reports.push_back(Report::Host(HostEvent::CancelPending)),
                 broadcast::Event::Send(p) => self.send_unproto(now, p),
                 broadcast::Event::Expect(level) => {
-                    self.un.rx.expect(level.as_slice(), Some(1));
+                    self.un.rx.expect_from(level.as_slice(), Some(1), self.un.announced);
                     if let Some(l) = level {
                         self.c.reports.push_back(unproto_bitrate(l, false));
                     }
+                }
+                broadcast::Event::Lone => {
+                    self.c.reports.push_back(Report::Trace("rx unproto without its header".into()));
                 }
                 broadcast::Event::Sn(sn) => self.c.reports.push_back(Report::Host(HostEvent::Sn(sn))),
                 broadcast::Event::Kiss(cmd, data) => self.c.reports.push_back(Report::Kiss(cmd, data)),
@@ -189,6 +202,9 @@ impl Station {
                 if self.c.session.state() == State::Listen && self.c.tx.is_empty() {
                     let t_end = c.t_end48();
                     let took = self.un.bc.on_ctrl(d.code, t_end);
+                    if took {
+                        self.un.announced = t_end;
+                    }
                     self.c.reports.push_back(Report::Trace(format!(
                         "rx c{} f{} hits {} unproto{}",
                         d.code,
@@ -210,6 +226,14 @@ impl Station {
         }
         let now = self.c.now;
         self.drain_unproto(now);
+    }
+
+    fn on_lone_event(&mut self, ev: Event) {
+        let Event::Tx(t) = ev else { return };
+        for f in t.frames.iter().filter(|f| f.frame.ok && !f.missing) {
+            let sn = f.frame.snr_avg_db.unwrap_or(f.frame.snr_db);
+            self.un.bc.on_lone_frame(t.record, &f.frame.bytes, sn, f.t_end48());
+        }
     }
 
     fn on_event(&mut self, ev: Event) {
@@ -339,6 +363,7 @@ impl TxFront for Station {
         self.rx.mute(start - self.rx_base, heard - self.rx_base);
         self.rx.mark_tx_end(heard - self.rx_base);
         self.un.rx.mute(start, heard);
+        self.un.lone.mute(start, heard);
         let mark = self.c.reports.len();
         if kind == Kind::Session {
             self.c.session.on_tx_done(heard + self.c.opts.ptt_tail);
@@ -475,6 +500,9 @@ impl Modem for Station {
         }
         for ev in self.un.rx.feed(&fed) {
             self.on_unproto_event(ev);
+        }
+        for ev in self.un.lone.feed(&fed) {
+            self.on_lone_event(ev);
         }
         if self.c.session.next_deadline().is_some_and(|d| d <= self.c.now) {
             self.c.session.poll(self.c.now);

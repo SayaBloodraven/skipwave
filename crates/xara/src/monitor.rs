@@ -199,6 +199,11 @@ pub struct Monitor {
     pub stats: Stats,
     rx: Receiver,
     un_rx: Receiver,
+    /// Reads broadcast frames whose announcement was lost, where `rx` does not: it watches
+    /// the same waveform only at the broadcasts' own bandwidth.
+    lone_rx: Option<Receiver>,
+    /// End of the last announcement taken, in 48 kHz samples.
+    announced: i64,
     bc: Broadcast,
     blind: Option<BlindDetector>,
     keys: BTreeMap<Key, KeyInfo>,
@@ -362,6 +367,11 @@ impl Monitor {
         let levels: Vec<_> = bw.levels().collect();
         let mut un_rx = Receiver::new(kiss::BW, &[], 1, Some(&kiss::unproto_entries(&kiss::unproto_codebook())));
         un_rx.confirm_end = false;
+        let lone_rx = (bw != kiss::BW).then(|| {
+            let mut r = Receiver::new(kiss::BW, &[kiss::LONE_LEVEL], 1, None);
+            r.confirm_end = false;
+            r
+        });
         let mut bc = Broadcast::new(1);
         bc.kiss_rx = true;
         bc.cq_rx = true;
@@ -373,6 +383,8 @@ impl Monitor {
             stats: Stats::default(),
             rx: Receiver::new(bw, &levels, 1, None),
             un_rx,
+            lone_rx,
+            announced: 0,
             bc,
             blind: o.blind.then(|| BlindDetector::new(bw)),
             keys: BTreeMap::new(),
@@ -631,6 +643,12 @@ impl Monitor {
         for ev in self.un_rx.feed(x) {
             self.on_unproto(ev);
         }
+        let lone = self.lone_rx.as_mut().map(|r| r.feed(x)).unwrap_or_default();
+        for ev in lone {
+            if let Event::Tx(t) = ev {
+                self.on_lone(&t);
+            }
+        }
         self.bc.poll(self.now48, broadcast::Ctx::default());
         self.drain_bc();
         if let Some(b) = &mut self.blind {
@@ -842,6 +860,9 @@ impl Monitor {
                     }
                 }
                 self.seen = seen.or(self.seen.take());
+                if self.bw == kiss::BW {
+                    self.on_lone(&t);
+                }
                 let t3 = t.t_end;
                 self.push(t3, Ev::Tx(t));
             }
@@ -1006,12 +1027,25 @@ impl Monitor {
         }
     }
 
+    /// Frames decoded without an announcement: a broadcast among them is shown as one, and
+    /// not as a link's data.
+    fn on_lone(&mut self, t: &Transmission) {
+        for f in t.frames.iter().filter(|f| f.frame.ok && !f.missing) {
+            if kiss::lone_broadcast(&f.frame.bytes, t.record).is_some() {
+                self.bc_frames.push_back((t.t_end, f.frame.bytes.clone()));
+            }
+            let sn = f.frame.snr_avg_db.unwrap_or(f.frame.snr_db);
+            self.bc.on_lone_frame(t.record, &f.frame.bytes, sn, f.t_end48());
+        }
+    }
+
     fn on_unproto(&mut self, ev: Event) {
         match ev {
             Event::Ctrl(c) => {
                 let d = &c.det;
                 self.bc_ctrl.push_back(d.t_end);
                 if self.bc.on_ctrl(d.code, c.t_end48()) {
+                    self.announced = c.t_end48();
                     let rec = Record::Unproto { code: d.code, fmt: d.fmt, hits: d.hits, snr: d.snr_norm };
                     self.push(d.t_end, Ev::Rec(rec));
                 }
@@ -1034,7 +1068,7 @@ impl Monitor {
         while let Some(e) = self.bc.pop() {
             let t3 = self.now48 / DEC;
             match e {
-                broadcast::Event::Expect(Some(l)) => self.un_rx.expect(&[l], Some(1)),
+                broadcast::Event::Expect(Some(l)) => self.un_rx.expect_from(&[l], Some(1), self.announced),
                 broadcast::Event::Expect(None) => self.un_rx.expect(&[], Some(1)),
                 broadcast::Event::Kiss(cmd, data) => {
                     self.stats.kiss += 1;

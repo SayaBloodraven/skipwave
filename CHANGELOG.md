@@ -1,5 +1,20 @@
 # Changelog
 
+## Skipwave 1.4.8
+
+- a broadcast is delivered when its frame decodes even though the control
+  frame announcing it was lost. In the night of 2026-12-13 33 beacons and
+  short messages arrived that way, whole and with a good CRC; the
+  monitor showed them as a link's data and VarAC never got them (VARA
+  4.9.3, fed the same audio, delivered 6 of the 33). Covers broadcasts that
+  fit one level 2 frame, which is VarAC's beacons and short messages. A link's
+  frames and the pieces of longer broadcasts are told apart and left alone.
+  Each is logged: "rx unproto without its header"
+
+- after an announcement the frame is looked for from where it ends, not from
+  over a second earlier. A false sync in that second held the search off past
+  the real frame: 11 of 2800 strong simulated beacons were lost, now none
+
 ## Skipwave 1.4.7
 
 - each broadcast the host hands over on the KISS port is logged with a short

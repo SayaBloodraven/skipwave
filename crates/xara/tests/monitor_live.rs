@@ -213,3 +213,31 @@ fn a_wide_beacon_is_not_a_narrow_link() {
         .count();
     assert_eq!(as_link, 0, "nothing reported as a link:\n{text}");
 }
+
+/// A beacon whose announcement was lost is still shown as a broadcast, once, and not as a
+/// link's data, by the decoder of either bandwidth.
+#[test]
+fn a_beacon_without_its_announcement_is_a_broadcast() {
+    use xara::monitor::Monitor;
+    use xara_arq::kiss::{self, Command};
+    use xara_phy::hf::frame::Control;
+    use xara_phy::hf::tx::Modulator;
+    common::keying_from_env();
+    let beacon = b"20CFM08TEK4DND      ".to_vec();
+    let (level, fields) = kiss::fragments(&kiss::encode(Command::Generic, &beacon).unwrap()).unwrap();
+    let frame = kiss::frame(&fields[0], level, Control::default(), 0x81);
+    let tx = Modulator::new(kiss::BW).transmission(level, &[&frame], &mut |n| n / 2);
+    let mut rng = air::Rng(4);
+    let quiet = vec![0.0; 48_000 * 15];
+    let x: Vec<f64> =
+        quiet.iter().chain(&tx).chain(&quiet).map(|v| 0.1 * v + 0.01 * rng.gauss()).collect();
+    for bw in [Bandwidth::Hz500, Bandwidth::Hz2300] {
+        let mut mon = Monitor::new(bw, &MonitorOpts::default());
+        x.chunks(BLOCK).for_each(|c| mon.feed(c));
+        mon.finish();
+        let recs: Vec<_> = std::iter::from_fn(|| mon.pop()).collect();
+        let kiss = recs.iter().filter(|l| matches!(&l.rec, Record::Kiss { data, .. } if *data == beacon)).count();
+        let link = recs.iter().filter(|l| matches!(l.rec, Record::Data { .. } | Record::Payload { .. })).count();
+        assert_eq!((kiss, link), (1, 0), "{bw:?}: {:?}", recs.iter().map(|l| &l.text).collect::<Vec<_>>());
+    }
+}

@@ -1,8 +1,19 @@
-What's new in Skipwave 1.4.7
+What's new in Skipwave 1.4.8
 ============================
 
 Skipwave is a free modem that VarAC, Winlink Express and Pat use
 exactly as they use VARA.
+
+- Skipwave hears more beacons and short messages. Each one starts with
+  a short header that announces it. When only that header was lost to
+  fading or interference, the message was thrown away; now it is
+  delivered to VarAC.
+
+- Fixed a rare fault that could lose a strong, clear beacon or message
+  even though its header was heard.
+
+In 1.4.7
+--------
 
 - The log now shows what VarAC asks Skipwave to broadcast (a beacon,
   a message and who it's to), so if a transmission ever goes out that

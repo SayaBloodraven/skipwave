@@ -248,11 +248,19 @@ impl Receiver {
     }
 
     pub fn expect(&mut self, records: &[Record], nframes: Option<usize>) {
+        self.expect_from(records, nframes, i64::MIN);
+    }
+
+    /// [`Receiver::expect`], with nothing before `from48` searched. After an announcing
+    /// control frame that is its end: a false sync in the audio before it holds the search
+    /// off for a frame's length, which is past the start of the frame announced.
+    pub fn expect_from(&mut self, records: &[Record], nframes: Option<usize>, from48: i64) {
+        let from = from48.div_euclid(DEC);
         for &r in records {
             if !self.engines.contains_key(&r) {
                 let mut e = Engine::new(self.bw, r, &self.dec.tables[r.index()], hf::psk_phasors(), hf::ofdm_phasors());
                 let back = (self.buf.end() - e.span() - FS3 as i64).max(self.asm.done_until - 64 - FS3 as i64 / 4);
-                e.start_at(self.buf.base.max(back));
+                e.start_at(self.buf.base.max(back).max(from));
                 self.engines.insert(r, e);
             }
         }

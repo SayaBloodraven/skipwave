@@ -551,6 +551,20 @@ fn call_bytes(call: &str, l: usize, out: &mut Vec<u8>) {
     out.push(0x60 | (ss as u8).wrapping_mul(2));
 }
 
+/// Whether a decoded frame's addresses read as a station calling someone: bits that are not
+/// an AX.25 header decode to calls too, but seldom to ones shaped like a callsign.
+pub fn has_calls(data: &[u8], cmd: Command) -> bool {
+    let l = call_len(cmd);
+    let call = |i: usize| -> Option<Vec<u8>> {
+        let a = data.get(i * (l + 1)..i * (l + 1) + l)?;
+        let s: Vec<u8> = a.iter().map(|b| b >> 1).collect();
+        let s = s.trim_ascii_end().to_vec();
+        (!s.is_empty() && s.iter().all(u8::is_ascii_alphanumeric)).then_some(s)
+    };
+    let (Some(_), Some(src)) = (call(0), call(1)) else { return false };
+    src.len() >= 3 && src[1..src.len().min(3)].iter().any(u8::is_ascii_digit) && src[src.len() - 1].is_ascii_uppercase()
+}
+
 pub fn decode(buf: &[u8]) -> Option<(Command, Vec<u8>)> {
     let hdr = *buf.first()?;
     let cmd = if hdr & 0x10 != 0 { Command::Ax25Long } else { Command::Ax25 };

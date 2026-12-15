@@ -11,6 +11,10 @@ use xara_phy::hf::level::{Bandwidth, Record};
 
 pub(crate) const PERSIST_TICK: Time = SECOND / 5;
 pub(crate) const DCD_HOLD: Time = SECOND / 5;
+/// How long a broadcast read without its announcement waits for the announced copy.
+const LONE_HOLD: Time = SECOND / 2;
+/// Two readings of one frame agree on when it ended to well within this.
+const SAME_FRAME: Time = SECOND;
 pub const DEFAULT_PERSISTENCE: f64 = 0.3;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -26,6 +30,8 @@ pub enum Event {
     CancelPending,
     Send(Plan),
     Expect(Option<Record>),
+    /// What follows was read without its announcement.
+    Lone,
     Sn(f64),
     Kiss(Command, Vec<u8>),
     Cq(cq::Cq),
@@ -62,6 +68,19 @@ pub struct Broadcast {
     next_try: Time,
     rng: XorShift,
     out: VecDeque<Event>,
+    /// Ends and bytes of the last announced frames read.
+    heard: VecDeque<(Time, Vec<u8>)>,
+    lone: VecDeque<Lone>,
+    /// End of the last unannounced frame with more to follow.
+    more: Option<Time>,
+}
+
+struct Lone {
+    t_end: Time,
+    frame: Vec<u8>,
+    snr_db: f64,
+    cmd: Command,
+    data: Vec<u8>,
 }
 
 pub fn window(level: Record) -> Time {
@@ -86,6 +105,9 @@ impl Broadcast {
             next_try: 0,
             rng: XorShift::new(seed),
             out: VecDeque::new(),
+            heard: VecDeque::new(),
+            lone: VecDeque::new(),
+            more: None,
         }
     }
 
@@ -131,6 +153,7 @@ impl Broadcast {
         if matches!(self.phase, Phase::Rx { until, .. } if now >= until) {
             self.end_rx();
         }
+        self.release_lone(now);
         if self.phase != Phase::Idle || !ctx.idle {
             return;
         }
@@ -178,6 +201,35 @@ impl Broadcast {
         }
     }
 
+    /// A frame read without a control frame announcing it. The announcement is one second and a
+    /// half of single tones and is lost on its own often enough: on 2026-12-13 33 beacons and
+    /// messages of a night's 480 or so arrived whole with no announcement, or with one after
+    /// which the search missed the frame. They are handed over unless the announced way
+    /// delivers the same frame.
+    pub fn on_lone_frame(&mut self, level: Record, bytes: &[u8], snr_db: f64, t_end: Time) {
+        if !self.kiss_rx || level != kiss::LONE_LEVEL {
+            return;
+        }
+        let tail = self.more.take().is_some_and(|t| t_end - t < 2 * window(level));
+        if kiss::has_more(bytes) {
+            self.more = Some(t_end);
+        } else if let Some((cmd, data)) = kiss::lone_broadcast(bytes, level).filter(|_| !tail) {
+            self.lone.push_back(Lone { t_end, frame: bytes.to_vec(), snr_db, cmd, data });
+        }
+    }
+
+    fn release_lone(&mut self, now: Time) {
+        while self.lone.front().is_some_and(|l| now >= l.t_end + LONE_HOLD) {
+            let Some(l) = self.lone.pop_front() else { return };
+            if self.heard.iter().any(|(t, f)| (t - l.t_end).abs() < SAME_FRAME && *f == l.frame) {
+                continue;
+            }
+            self.out.push_back(Event::Lone);
+            self.out.push_back(Event::Sn(l.snr_db));
+            self.out.push_back(Event::Kiss(l.cmd, l.data));
+        }
+    }
+
     fn end_rx(&mut self) {
         self.phase = Phase::Idle;
         self.reasm.reset();
@@ -203,6 +255,10 @@ impl Broadcast {
         let Phase::Rx { level: want, .. } = self.phase else { return };
         if level != want {
             return;
+        }
+        self.heard.push_back((t_end, bytes.to_vec()));
+        if self.heard.len() > 8 {
+            self.heard.pop_front();
         }
         self.out.push_back(Event::Sn(snr_db));
         if level == cq::RECORD {
