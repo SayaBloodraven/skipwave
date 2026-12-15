@@ -202,8 +202,9 @@ pub struct Monitor {
     /// Reads broadcast frames whose announcement was lost, where `rx` does not: it watches
     /// the same waveform only at the broadcasts' own bandwidth.
     lone_rx: Option<Receiver>,
-    /// End of the last announcement taken, in 48 kHz samples.
-    announced: i64,
+    /// Read the frames of broadcast slots after the first (`un_rx`'s), when announcements
+    /// come close together.
+    more_rx: Vec<Receiver>,
     bc: Broadcast,
     blind: Option<BlindDetector>,
     keys: BTreeMap<Key, KeyInfo>,
@@ -386,7 +387,14 @@ impl Monitor {
             rx: Receiver::new(bw, &levels, 1, None),
             un_rx,
             lone_rx,
-            announced: 0,
+            more_rx: (1..broadcast::RX_SLOTS)
+                .map(|_| {
+                    let mut r = Receiver::new(kiss::BW, &[], 1, None);
+                    r.confirm_end = false;
+                    r.retry_failed = true;
+                    r
+                })
+                .collect(),
             bc,
             blind: o.blind.then(|| BlindDetector::new(bw)),
             keys: BTreeMap::new(),
@@ -643,7 +651,12 @@ impl Monitor {
             self.on_event(ev);
         }
         for ev in self.un_rx.feed(x) {
-            self.on_unproto(ev);
+            self.on_unproto(0, ev);
+        }
+        for i in 0..self.more_rx.len() {
+            for ev in self.more_rx[i].feed(x) {
+                self.on_unproto(i + 1, ev);
+            }
         }
         let lone = self.lone_rx.as_mut().map(|r| r.feed(x)).unwrap_or_default();
         for ev in lone {
@@ -668,7 +681,12 @@ impl Monitor {
             self.on_event(ev);
         }
         for ev in self.un_rx.flush() {
-            self.on_unproto(ev);
+            self.on_unproto(0, ev);
+        }
+        for i in 0..self.more_rx.len() {
+            for ev in self.more_rx[i].flush() {
+                self.on_unproto(i + 1, ev);
+            }
         }
         self.drain_bc();
         self.run_pending(true);
@@ -1041,13 +1059,13 @@ impl Monitor {
         }
     }
 
-    fn on_unproto(&mut self, ev: Event) {
+    /// An event from broadcast receiver `slot`: 0 is `un_rx`, which hears announcements.
+    fn on_unproto(&mut self, slot: usize, ev: Event) {
         match ev {
             Event::Ctrl(c) => {
                 let d = &c.det;
                 self.bc_ctrl.push_back(d.t_end);
                 if self.bc.on_ctrl(d.code, c.t_end48()) {
-                    self.announced = c.t_end48();
                     let rec = Record::Unproto { code: d.code, fmt: d.fmt, hits: d.hits, snr: d.snr_norm };
                     self.push(d.t_end, Ev::Rec(rec));
                 }
@@ -1058,7 +1076,7 @@ impl Monitor {
                 for f in t.frames.iter().filter(|f| f.frame.ok && !f.missing) {
                     self.bc_frames.push_back((t.t_end, f.frame.bytes.clone()));
                     let sn = f.frame.snr_avg_db.unwrap_or(f.frame.snr_db);
-                    self.bc.on_frame(t.record, &f.frame.bytes, sn, f.t_end48());
+                    self.bc.on_frame(slot, t.record, &f.frame.bytes, sn, f.t_end48());
                 }
             }
             Event::Frame(_) => {}
@@ -1070,8 +1088,10 @@ impl Monitor {
         while let Some(e) = self.bc.pop() {
             let t3 = self.now48 / DEC;
             match e {
-                broadcast::Event::Expect(Some(l)) => self.un_rx.expect_from(&[l], Some(1), self.announced),
-                broadcast::Event::Expect(None) => self.un_rx.expect(&[], Some(1)),
+                broadcast::Event::Expect { slot, level, from } => {
+                    let rx = if slot == 0 { &mut self.un_rx } else { &mut self.more_rx[slot - 1] };
+                    rx.expect_from(level.as_slice(), Some(1), from);
+                }
                 broadcast::Event::Kiss(cmd, data) => {
                     self.stats.kiss += 1;
                     let preview = escape(&data, if self.dump { usize::MAX } else { PREVIEW });

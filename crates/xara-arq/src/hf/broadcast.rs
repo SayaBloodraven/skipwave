@@ -16,6 +16,11 @@ const LONE_HOLD: Time = SECOND / 2;
 /// Two readings of one frame agree on when it ended to well within this.
 const SAME_FRAME: Time = SECOND;
 pub const DEFAULT_PERSISTENCE: f64 = 0.3;
+/// Announced broadcasts followed at once. A Path Finder request to all is answered by
+/// several stations together: on 2026-12-15 five announcements of four minutes' replies came
+/// while the one before was still awaited, and were passed over, though one of them was a
+/// reply VARA read. Each is read by its own receiver.
+pub const RX_SLOTS: usize = 3;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Plan {
@@ -29,7 +34,13 @@ pub enum Event {
     Pending,
     CancelPending,
     Send(Plan),
-    Expect(Option<Record>),
+    /// Receiver `slot` is to look for a frame at `level` from `from`, the end of its
+    /// announcement; `None` when it has nothing to look for.
+    Expect {
+        slot: usize,
+        level: Option<Record>,
+        from: Time,
+    },
     /// What follows was read without its announcement.
     Lone,
     Sn(f64),
@@ -51,7 +62,13 @@ pub struct Ctx {
 enum Phase {
     Idle,
     Tx,
-    Rx { level: Record, until: Time },
+}
+
+/// An announced broadcast being read.
+struct Slot {
+    level: Record,
+    until: Time,
+    reasm: Reassembler,
 }
 
 pub struct Broadcast {
@@ -63,7 +80,7 @@ pub struct Broadcast {
     queued: usize,
     cq: Option<Vec<u8>>,
     phase: Phase,
-    reasm: Reassembler,
+    slots: [Option<Slot>; RX_SLOTS],
     last_busy: Option<Time>,
     next_try: Time,
     rng: XorShift,
@@ -100,7 +117,7 @@ impl Broadcast {
             queued: 0,
             cq: None,
             phase: Phase::Idle,
-            reasm: Reassembler::default(),
+            slots: Default::default(),
             last_busy: None,
             next_try: 0,
             rng: XorShift::new(seed),
@@ -116,11 +133,11 @@ impl Broadcast {
     }
 
     pub fn idle(&self) -> bool {
-        self.phase == Phase::Idle && self.cq.is_none()
+        self.phase == Phase::Idle && !self.receiving() && self.cq.is_none()
     }
 
     pub fn receiving(&self) -> bool {
-        matches!(self.phase, Phase::Rx { .. })
+        self.slots.iter().any(Option::is_some)
     }
 
     pub fn queued(&self) -> usize {
@@ -150,11 +167,13 @@ impl Broadcast {
         if ctx.busy {
             self.last_busy = Some(now);
         }
-        if matches!(self.phase, Phase::Rx { until, .. } if now >= until) {
-            self.end_rx();
+        for i in 0..RX_SLOTS {
+            if self.slots[i].as_ref().is_some_and(|s| now >= s.until) {
+                self.end_rx(i);
+            }
         }
         self.release_lone(now);
-        if self.phase != Phase::Idle || !ctx.idle {
+        if self.phase != Phase::Idle || self.receiving() || !ctx.idle {
             return;
         }
         if let Some(f) = self.cq.take() {
@@ -230,12 +249,14 @@ impl Broadcast {
         }
     }
 
-    fn end_rx(&mut self) {
-        self.phase = Phase::Idle;
-        self.reasm.reset();
-        self.out.push_back(Event::Expect(None));
+    fn end_rx(&mut self, slot: usize) {
+        if self.slots[slot].take().is_some() {
+            self.out.push_back(Event::Expect { slot, level: None, from: 0 });
+        }
     }
 
+    /// An announcement ending at `t_end`: taken, and the receiver it is given said with
+    /// [`Event::Expect`], unless this station is sending or every receiver is busy.
     pub fn on_ctrl(&mut self, code: u32, t_end: Time) -> bool {
         if self.phase != Phase::Idle {
             return false;
@@ -245,15 +266,21 @@ impl Broadcast {
             None if code == CQ && self.cq_rx => cq::RECORD,
             _ => return false,
         };
-        self.reasm.reset();
-        self.phase = Phase::Rx { level, until: t_end + window(level) };
-        self.out.push_back(Event::Expect(Some(level)));
+        let Some(slot) = self.slots.iter().position(Option::is_none) else { return false };
+        self.slots[slot] = Some(Slot { level, until: t_end + window(level), reasm: Reassembler::default() });
+        self.out.push_back(Event::Expect { slot, level: Some(level), from: t_end });
         true
     }
 
-    pub fn on_frame(&mut self, level: Record, bytes: &[u8], snr_db: f64, t_end: Time) {
-        let Phase::Rx { level: want, .. } = self.phase else { return };
+    /// A frame read by receiver `slot`. A frame another receiver has already read (two
+    /// announcements close together: the earlier one's search can find the later one's
+    /// frame) is left to that one, so nothing is handed over twice.
+    pub fn on_frame(&mut self, slot: usize, level: Record, bytes: &[u8], snr_db: f64, t_end: Time) {
+        let Some(want) = self.slots.get(slot).and_then(|s| s.as_ref()).map(|s| s.level) else { return };
         if level != want {
+            return;
+        }
+        if self.heard.iter().any(|(t, f)| (t - t_end).abs() < SAME_FRAME && f == bytes) {
             return;
         }
         self.heard.push_back((t_end, bytes.to_vec()));
@@ -265,15 +292,16 @@ impl Broadcast {
             if let Some(c) = cq::parse(bytes) {
                 self.out.push_back(Event::Cq(c));
             }
-            return self.end_rx();
+            return self.end_rx(slot);
         }
-        match self.reasm.push(bytes, level) {
-            Push::More => self.phase = Phase::Rx { level, until: t_end + window(level) },
+        let Some(s) = self.slots[slot].as_mut() else { return };
+        match s.reasm.push(bytes, level) {
+            Push::More => s.until = t_end + window(level),
             Push::Done(b) => {
                 if let Some((cmd, data)) = kiss::decode(&b) {
                     self.out.push_back(Event::Kiss(cmd, data));
                 }
-                self.end_rx();
+                self.end_rx(slot);
             }
             Push::Dropped => {}
         }

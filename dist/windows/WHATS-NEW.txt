@@ -1,8 +1,16 @@
-What's new in Skipwave 1.4.9
-============================
+What's new in Skipwave 1.4.10
+=============================
 
 Skipwave is a free modem that VarAC, Winlink Express and Pat use
 exactly as they use VARA.
+
+- More Path Finder replies get through. When you send a Path Finder
+  request, several stations answer at once. Skipwave used to follow
+  one reply at a time and skip any that started meanwhile; now it
+  follows up to three together.
+
+In 1.4.9
+--------
 
 - Skipwave hears beacons and short messages that another station's
   signal used to hide. When someone else started transmitting just

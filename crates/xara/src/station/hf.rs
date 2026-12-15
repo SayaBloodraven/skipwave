@@ -25,11 +25,12 @@ const KISS_SALT: u64 = 0x6B69_7373;
 
 struct Unproto {
     bc: Broadcast,
+    /// Hears announcements, and reads the frames of the first broadcast receiver slot.
     rx: Receiver,
+    /// Read the frames of the other slots, when announcements come close together.
+    more: Vec<Receiver>,
     /// Reads broadcast frames whose announcement was lost.
     lone: Receiver,
-    /// End of the last announcement taken.
-    announced: Time,
     entries: Vec<CtrlEntry>,
     codes: Vec<u32>,
     cb: Codebook,
@@ -47,14 +48,17 @@ impl Unproto {
         let mut rx = Receiver::idle(kiss::BW);
         rx.confirm_end = false;
         rx.retry_failed = true;
-        let mut lone = Receiver::idle(kiss::BW);
-        lone.confirm_end = false;
-        lone.retry_failed = true;
+        let bc_rx = || {
+            let mut r = Receiver::idle(kiss::BW);
+            r.confirm_end = false;
+            r.retry_failed = true;
+            r
+        };
         Self {
             bc: Broadcast::new(seed ^ KISS_SALT),
             rx,
-            lone,
-            announced: 0,
+            more: (1..broadcast::RX_SLOTS).map(|_| bc_rx()).collect(),
+            lone: bc_rx(),
             entries,
             codes: Vec::new(),
             cb,
@@ -162,8 +166,9 @@ impl Station {
                 broadcast::Event::Pending => self.c.reports.push_back(Report::Host(HostEvent::Pending)),
                 broadcast::Event::CancelPending => self.c.reports.push_back(Report::Host(HostEvent::CancelPending)),
                 broadcast::Event::Send(p) => self.send_unproto(now, p),
-                broadcast::Event::Expect(level) => {
-                    self.un.rx.expect_from(level.as_slice(), Some(1), self.un.announced);
+                broadcast::Event::Expect { slot, level, from } => {
+                    let rx = if slot == 0 { &mut self.un.rx } else { &mut self.un.more[slot - 1] };
+                    rx.expect_from(level.as_slice(), Some(1), from);
                     if let Some(l) = level {
                         self.c.reports.push_back(unproto_bitrate(l, false));
                     }
@@ -197,16 +202,14 @@ impl Station {
         }
     }
 
-    fn on_unproto_event(&mut self, ev: Event) {
+    /// An event from broadcast receiver `slot`: 0 is the one that hears announcements.
+    fn on_unproto_event(&mut self, slot: usize, ev: Event) {
         match ev {
             Event::Ctrl(c) => {
                 let d = &c.det;
                 if self.c.session.state() == State::Listen && self.c.tx.is_empty() {
                     let t_end = c.t_end48();
                     let took = self.un.bc.on_ctrl(d.code, t_end);
-                    if took {
-                        self.un.announced = t_end;
-                    }
                     self.c.reports.push_back(Report::Trace(format!(
                         "rx c{} f{} hits {} unproto{}",
                         d.code,
@@ -220,7 +223,7 @@ impl Station {
             Event::Tx(t) => {
                 for f in t.frames.iter().filter(|f| f.frame.ok && !f.missing) {
                     let sn = f.frame.snr_avg_db.unwrap_or(f.frame.snr_db);
-                    self.un.bc.on_frame(t.record, &f.frame.bytes, sn, f.t_end48());
+                    self.un.bc.on_frame(slot, t.record, &f.frame.bytes, sn, f.t_end48());
                 }
                 self.c.tx.hold(t.t_end48() + MIN_GAP);
             }
@@ -365,6 +368,9 @@ impl TxFront for Station {
         self.rx.mute(start - self.rx_base, heard - self.rx_base);
         self.rx.mark_tx_end(heard - self.rx_base);
         self.un.rx.mute(start, heard);
+        for r in &mut self.un.more {
+            r.mute(start, heard);
+        }
         self.un.lone.mute(start, heard);
         let mark = self.c.reports.len();
         if kind == Kind::Session {
@@ -501,7 +507,12 @@ impl Modem for Station {
             self.on_event(ev);
         }
         for ev in self.un.rx.feed(&fed) {
-            self.on_unproto_event(ev);
+            self.on_unproto_event(0, ev);
+        }
+        for i in 0..self.un.more.len() {
+            for ev in self.un.more[i].feed(&fed) {
+                self.on_unproto_event(i + 1, ev);
+            }
         }
         for ev in self.un.lone.feed(&fed) {
             self.on_lone_event(ev);

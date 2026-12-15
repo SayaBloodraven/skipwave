@@ -1,5 +1,14 @@
 # Changelog
 
+## Skipwave 1.4.10
+
+- up to three announced broadcasts are read at once, each by its own receiver.
+  An announcement that came while the broadcast before it was still awaited was
+  passed over ("unproto ignored"): during a Path Finder request on 2026-12-15,
+  where several stations answer together, five of four minutes' replies were,
+  one of them a reply VARA read. A frame two receivers both find is handed over
+  once. The monitor reads them the same way. Links are unchanged
+
 ## Skipwave 1.4.9
 
 - after a frame that fails to decode, a broadcast is searched for again from

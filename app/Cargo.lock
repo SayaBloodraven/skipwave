@@ -3006,7 +3006,7 @@ checksum = "e3a9fe34e3e7a50316060351f37187a3f546bce95496156754b601a5fa71b76e"
 
 [[package]]
 name = "skipwave-app"
-version = "1.4.9"
+version = "1.4.10"
 dependencies = [
  "eframe",
  "open",
@@ -4223,7 +4223,7 @@ checksum = "ea6fc2961e4ef194dcbfe56bb845534d0dc8098940c7e5c012a258bfec6701bd"
 
 [[package]]
 name = "xara"
-version = "1.4.9"
+version = "1.4.10"
 dependencies = [
  "asio-sys",
  "hidapi",
@@ -4239,7 +4239,7 @@ dependencies = [
 
 [[package]]
 name = "xara-arq"
-version = "1.4.9"
+version = "1.4.10"
 dependencies = [
  "miniz_oxide 0.8.9",
  "xara-phy",
@@ -4247,7 +4247,7 @@ dependencies = [
 
 [[package]]
 name = "xara-ffi"
-version = "1.4.9"
+version = "1.4.10"
 dependencies = [
  "xara",
  "xara-ui",
@@ -4255,7 +4255,7 @@ dependencies = [
 
 [[package]]
 name = "xara-host"
-version = "1.4.9"
+version = "1.4.10"
 dependencies = [
  "libc",
  "windows-sys 0.61.2",
@@ -4263,7 +4263,7 @@ dependencies = [
 
 [[package]]
 name = "xara-phy"
-version = "1.4.9"
+version = "1.4.10"
 dependencies = [
  "num-complex",
  "rustfft",
@@ -4271,7 +4271,7 @@ dependencies = [
 
 [[package]]
 name = "xara-ui"
-version = "1.4.9"
+version = "1.4.10"
 dependencies = [
  "libc",
  "rustfft",

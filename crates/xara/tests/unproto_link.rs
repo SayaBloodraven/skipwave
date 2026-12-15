@@ -240,3 +240,55 @@ fn a_broadcast_without_its_announcement_is_delivered() {
         assert_eq!((got, sn), (want, usize::from(client)), "client {client} announced {announced} {bw:?}");
     }
 }
+
+/// Announcements close together, as when several stations answer a Path Finder request at
+/// once: one coming while the broadcast before it is still awaited is read by a receiver of
+/// its own, not passed over (on 2026-12-15 five of four minutes' replies were). A frame two
+/// receivers both find is handed over once.
+#[test]
+fn an_announcement_while_another_is_awaited_is_read() {
+    use xara_arq::kiss;
+    use xara_phy::hf::ctrl::{Fmt, frame_audio, leadin_grids};
+    use xara_phy::hf::frame::Control;
+    use xara_phy::hf::tx::Modulator;
+    let grids = leadin_grids();
+    let cb = kiss::unproto_codebook();
+    let m = Modulator::new(kiss::BW);
+    // An announcement, and the frame it announces.
+    let parts = |data: &[u8]| {
+        let (level, fields) = kiss::fragments(&kiss::encode(Command::Generic, data).unwrap()).unwrap();
+        let frame = kiss::frame(&fields[0], level, Control::default(), 0x81);
+        let head = frame_audio(&grids, &cb, Fmt::F0, kiss::code_for_level(level), 0);
+        (head, m.transmission(level, &[&frame], &mut |n| n / 2))
+    };
+    let beacon = b"20KEM63EHW4JBB      ".to_vec();
+    let hello = b"Hello".to_vec();
+    let (head_a, _) = parts(&beacon);
+    // B at level 1 (read only when announced) and at level 2, the level of A's lost frame.
+    for b in [hello, b"21OEM78EGN9PMI      ".to_vec()] {
+        let (head_b, data_b) = parts(&b);
+        let mut x = vec![0.0; 96_000];
+        x.extend(head_a.iter());
+        x.extend(vec![0.0; 24_000]); // A's frame is lost
+        x.extend(head_b.iter());
+        x.extend(data_b.iter());
+        x.extend(vec![0.0; 96_000 * 3]);
+        let mut rng = air::Rng(4);
+        let x: Vec<f64> = x.iter().map(|v| 0.1 * v + 0.01 * rng.gauss()).collect();
+        let mut st = Station::new(Config::new(Bandwidth::Hz500, "N1CALL"), Options::default());
+        st.set_kiss_rx(true);
+        let (mut got, mut traces, mut out) = (Vec::new(), Vec::new(), vec![0.0; BLOCK]);
+        for c in x.chunks_exact(BLOCK) {
+            st.process(c, &mut out);
+            while let Some(r) = st.pop() {
+                match r {
+                    Report::Kiss(_, d) => got.push(d),
+                    Report::Trace(t) if t.contains("unproto") => traces.push(t),
+                    _ => {}
+                }
+            }
+        }
+        assert_eq!(got, vec![b.clone()], "{traces:?}");
+        assert!(!traces.iter().any(|t| t.ends_with("ignored")), "{traces:?}");
+    }
+}
