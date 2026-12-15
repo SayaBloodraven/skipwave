@@ -89,6 +89,8 @@ pub struct Settings {
     pub record_audio: bool,
     /// Kept across launches, so a bookmarked controlling web UI keeps working.
     pub ui_token: String,
+    /// The receive level as a bar rather than a needle.
+    pub bar_meter: bool,
 }
 
 impl Default for Settings {
@@ -124,6 +126,7 @@ impl Default for Settings {
             debug_log: false,
             record_audio: false,
             ui_token: String::new(),
+            bar_meter: false,
         }
     }
 }

@@ -1,8 +1,21 @@
-What's new in Skipwave 1.4.10
+What's new in Skipwave 1.4.11
 =============================
 
 Skipwave is a free modem that VarAC, Winlink Express and Pat use
 exactly as they use VARA.
+
+- Beacons and messages survive a short burst from another station.
+  When someone else's signal landed on top of part of a message, much
+  stronger than it, Skipwave used to trust that loud part and lose the
+  whole message. Now it sets the loud part aside and reads the rest.
+
+- A needle meter. One dial shows your receive level, on the same scale
+  as VARA's, and switches to the transmit level while you transmit. It
+  takes less room than the two bars; untick "Needle meter" to get the
+  bars back. The level now reads simply "-20 dB · good".
+
+In 1.4.10
+---------
 
 - More Path Finder replies get through. When you send a Path Finder
   request, several stations answer at once. Skipwave used to follow

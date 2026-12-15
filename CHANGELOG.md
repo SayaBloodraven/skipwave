@@ -1,5 +1,20 @@
 # Changelog
 
+## Skipwave 1.4.11
+
+- a short burst of another station's signal on top of a 500 Hz frame no
+  longer sinks it. Symbols that come in far louder than the rest of the
+  frame (9 dB above its typical symbol) are taken for the other station and
+  count for next to nothing, as if missing, instead of feeding the decoder
+  confident wrong bits. On 2026-12-15 KC4AP's beacon had 3/4 s of a signal
+  15 dB above it near its end and was lost; VARA read it. Replayed from the
+  recording, it now decodes. Weak frames in noise and in HF (Rayleigh)
+  fading decode as before. FSK levels (1 to 3), links and broadcasts alike
+- the receive level reads "-20 dB · good", without "on VARA's scale"
+- a needle meter: one arc shows the receive level on VARA's scale and, while
+  transmitting or tuning, the transmit level. It takes the place of the two
+  bars in the app and the web UI; a tick box under it brings the bars back
+
 ## Skipwave 1.4.10
 
 - up to three announced broadcasts are read at once, each by its own receiver.

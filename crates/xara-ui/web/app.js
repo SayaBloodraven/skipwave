@@ -37,7 +37,19 @@ $("mon-detail").addEventListener("change", (e) => {
   pref.set("xara.monitor_detail", String(monDetail));
   mlog.render();
 });
-const rx = meter("rx", true), tx = meter("tx");
+const rx = meter("rx", true), tx = meter("tx"), needle = gauge("gauge");
+let needleOn = pref.get("xara.needle", "on") !== "off";
+const showMeters = () => {
+  $("gauge").hidden = !needleOn;
+  $("bars").hidden = needleOn;
+  $("needle-on").checked = needleOn;
+};
+showMeters();
+$("needle-on").addEventListener("change", (e) => {
+  needleOn = e.target.checked;
+  pref.set("xara.needle", needleOn ? "on" : "off");
+  showMeters();
+});
 
 $("verbosity").value = String(verbosity);
 $("verbosity").addEventListener("change", (e) => {
@@ -157,6 +169,7 @@ function status(s) {
   $("clip").classList.toggle("on", s.rx.clip > 0);
   rx(s.rx);
   tx(s.tx);
+  needle(s.ptt || s.tuning, s.rx, s.tx);
   drawSn();
 }
 

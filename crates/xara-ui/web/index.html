@@ -36,6 +36,8 @@
       <span id="busy" class="led busy">BUSY</span>
       <span id="clip" class="led clip">CLIP</span>
     </div>
+    <div class="gauge" id="gauge" hidden></div>
+    <div id="bars">
     <div class="meter vu" id="rx">
       <label>RX</label>
       <div class="bar"><div class="fill"></div><div class="hold"></div></div>
@@ -48,6 +50,8 @@
       <span class="val">-</span>
     </div>
     <div class="scale"></div>
+    </div>
+    <label class="toggle"><input type="checkbox" id="needle-on"> needle meter (RX, and TX while transmitting)</label>
     <div id="controls" class="controls" hidden>
       <div class="drive">
         <label for="drive">Drive</label>

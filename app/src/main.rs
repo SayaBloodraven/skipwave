@@ -1020,25 +1020,41 @@ impl App {
                 badge(ui, "PTT", st.ptt, Color32::from_rgb(220, 50, 50));
             });
         });
-        egui::Grid::new("status").num_columns(4).spacing([24.0, 4.0]).show(ui, |ui| {
-            let dash = || "–".to_string();
-            stat(ui, "Speed level", st.level.map_or_else(dash, |l| l.to_string()));
-            stat(
-                ui,
-                "Bitrate",
-                st.bps.map_or_else(dash, |b| format!("{b} bps {}", if st.tx { "↑ TX" } else { "↓ RX" })),
-            );
-            stat(ui, "S/N", st.sn.map_or_else(dash, |v| format!("{v:+.1} dB")));
-            stat(ui, "AFC", st.afc.map_or_else(dash, |v| format!("{v:+.1} Hz")));
-            ui.end_row();
-            stat(ui, "Bandwidth", if st.bw.is_empty() { dash() } else { format!("{} Hz", st.bw) });
-            stat(ui, "Modulation", if st.modulation.is_empty() { dash() } else { st.modulation.clone() });
-            stat(ui, "Attempts", st.attempts.to_string());
-            stat(ui, "Buffer", format!("{} bytes", st.buffer));
-            ui.end_row();
+        let mut needle = !self.settings.lock().unwrap_or_else(PoisonError::into_inner).bar_meter;
+        ui.horizontal(|ui| {
+            ui.vertical(|ui| {
+                egui::Grid::new("status").num_columns(4).spacing([24.0, 4.0]).show(ui, |ui| {
+                    let dash = || "–".to_string();
+                    stat(ui, "Speed level", st.level.map_or_else(dash, |l| l.to_string()));
+                    stat(
+                        ui,
+                        "Bitrate",
+                        st.bps.map_or_else(dash, |b| format!("{b} bps {}", if st.tx { "↑ TX" } else { "↓ RX" })),
+                    );
+                    stat(ui, "S/N", st.sn.map_or_else(dash, |v| format!("{v:+.1} dB")));
+                    stat(ui, "AFC", st.afc.map_or_else(dash, |v| format!("{v:+.1} Hz")));
+                    ui.end_row();
+                    stat(ui, "Bandwidth", if st.bw.is_empty() { dash() } else { format!("{} Hz", st.bw) });
+                    stat(ui, "Modulation", if st.modulation.is_empty() { dash() } else { st.modulation.clone() });
+                    stat(ui, "Attempts", st.attempts.to_string());
+                    stat(ui, "Buffer", format!("{} bytes", st.buffer));
+                    ui.end_row();
+                });
+            });
+            if needle {
+                ui.add_space(16.0);
+                level_needle(ui, st.ptt || st.tuning, st.rx_rms, st.tx_rms);
+            }
         });
-        rx_meter(ui, st.rx_rms);
-        meter(ui, "TX", st.tx_rms);
+        if !needle {
+            rx_meter(ui, st.rx_rms);
+            meter(ui, "TX", st.tx_rms);
+        }
+        if ui.checkbox(&mut needle, "Needle meter (RX, and TX while transmitting)").changed() {
+            let mut s = self.settings.lock().unwrap_or_else(PoisonError::into_inner);
+            s.bar_meter = !needle;
+            let _ = s.save();
+        }
         // Tune: a steady carrier to set the radio's ALC, with the TX drive live
         ui.add_space(4.0);
         ui.horizontal(|ui| {
@@ -1193,8 +1209,7 @@ fn rx_meter(ui: &mut egui::Ui, rms_dbfs: f64) {
                 }
             }
         }
-        let text =
-            reading.map_or_else(|| "–".to_string(), |(vu, verdict)| format!("{vu:+.0} dB on VARA's scale · {verdict}"));
+        let text = reading.map_or_else(|| "–".to_string(), |(vu, verdict)| format!("{vu:+.0} dB · {verdict}"));
         p.text(
             rect.center(),
             egui::Align2::CENTER_CENTER,
@@ -1206,6 +1221,56 @@ fn rx_meter(ui: &mut egui::Ui, rms_dbfs: f64) {
             "The receive level as VARA's VU meter shows it ({rms_dbfs:.1} dBFS + 17.3). Aim for the green, about -20; \
              red is too hot (turn the radio's or SDR's audio down), yellow too low."
         ));
+    });
+}
+
+/// One gauge for both directions: the receive level on VARA's scale and zones, or while this
+/// station transmits, the TX level in dBFS, as the TX bar colours it.
+fn level_needle(ui: &mut egui::Ui, tx: bool, rx_dbfs: f64, tx_dbfs: f64) {
+    use std::f32::consts::PI;
+    let (yellow, green, red) =
+        (Color32::from_rgb(200, 160, 40), Color32::from_rgb(60, 160, 90), Color32::from_rgb(210, 60, 60));
+    let (lo, hi, zones, step, value, text) = if tx {
+        let text = if tx_dbfs <= -119.0 { "–".to_string() } else { format!("{tx_dbfs:.1} dBFS") };
+        (-60.0, 0.0, [(-60.0, -15.0, green), (-15.0, -4.8, yellow), (-4.8, 0.0, red)], 15, tx_dbfs, text)
+    } else {
+        let reading = vu_reading(rx_dbfs);
+        let text = reading.map_or_else(|| "–".to_string(), |(vu, verdict)| format!("{vu:+.0} dB · {verdict}"));
+        let value = reading.map_or(VU_MIN, |(vu, _)| vu);
+        (VU_MIN, VU_MAX, [(VU_MIN, VU_LOW, yellow), (VU_LOW, VU_HIGH, green), (VU_HIGH, VU_MAX, red)], 10, value, text)
+    };
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(176.0, 108.0), egui::Sense::hover());
+    let c = egui::pos2(rect.center().x, rect.bottom() - 28.0);
+    let r = 66.0_f32;
+    let angle = |v: f64| PI * (1.0 - ((v - lo) / (hi - lo)).clamp(0.0, 1.0) as f32);
+    let at = |rad: f32, th: f32| c + egui::vec2(rad * th.cos(), -rad * th.sin());
+    let p = ui.painter();
+    for (from, to, col) in zones {
+        let (a, b) = (angle(from), angle(to));
+        let pts: Vec<egui::Pos2> = (0..=24).map(|k| at(r, a + (b - a) * k as f32 / 24.0)).collect();
+        p.add(egui::Shape::line(pts, egui::Stroke::new(7.0_f32, col)));
+    }
+    let weak = ui.visuals().weak_text_color();
+    for db in (lo as i32..=hi as i32).step_by(step) {
+        let th = angle(f64::from(db));
+        p.line_segment([at(r + 5.0, th), at(r + 9.0, th)], egui::Stroke::new(1.0_f32, weak));
+        let label = if db > 0 { format!("+{db}") } else { db.to_string() };
+        p.text(at(r + 21.0, th), egui::Align2::CENTER_CENTER, label, egui::FontId::proportional(9.5), weak);
+    }
+    let strong = ui.visuals().strong_text_color();
+    let th = angle(value);
+    p.line_segment([c, at(r - 2.0, th)], egui::Stroke::new(2.0_f32, strong));
+    p.circle_filled(c, 4.0, strong);
+    let name = if tx { "TX" } else { "RX" };
+    p.text(c + egui::vec2(0.0, -24.0), egui::Align2::CENTER_CENTER, name, egui::FontId::monospace(11.0), weak);
+    p.text(c + egui::vec2(0.0, 16.0), egui::Align2::CENTER_CENTER, text, egui::FontId::monospace(12.0), strong);
+    resp.on_hover_text(if tx {
+        format!("The transmit audio level, {tx_dbfs:.1} dBFS. The needle shows RX again when transmitting stops.")
+    } else {
+        format!(
+            "The receive level as VARA's VU meter shows it ({rx_dbfs:.1} dBFS + 17.3). Aim for the green, about -20; \
+             red is too hot (turn the radio's or SDR's audio down), yellow too low. While transmitting it shows TX."
+        )
     });
 }
 

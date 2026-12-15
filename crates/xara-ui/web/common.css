@@ -108,6 +108,20 @@ h2 { margin: 0 0 10px; font-size: 13px; text-transform: uppercase; letter-spacin
 .meter.vu .fill { background: linear-gradient(90deg, var(--warn) 0 25.83%, var(--good) 25.83% 75.83%, var(--bad) 75.83%); }
 .hold { position: absolute; top: 0; bottom: 0; width: 2px; left: 0; background: var(--text); opacity: .7; }
 .val { font-family: var(--mono); font-size: 13px; text-align: right; font-variant-numeric: tabular-nums; }
+.gauge { display: flex; justify-content: center; margin: 2px 0 4px; }
+.gauge svg { width: 220px; height: auto; overflow: visible; }
+.gauge .zone { fill: none; stroke-width: 7; }
+.gauge .zone.good { stroke: var(--good); }
+.gauge .zone.warn { stroke: var(--warn); }
+.gauge .zone.bad { stroke: var(--bad); }
+.gauge line.tick { stroke: var(--dim); stroke-width: 1; }
+.gauge text { text-anchor: middle; font-family: var(--mono); }
+.gauge text.tick { font-size: 9px; fill: var(--dim); }
+.gauge .name { font-size: 11px; fill: var(--dim); }
+.gauge .reading { font-size: 12px; fill: var(--text); }
+.gauge .needle { stroke: var(--text); stroke-width: 2; stroke-linecap: round; }
+.gauge .hub, .gauge .peak { fill: var(--text); }
+.gauge .peak { opacity: .7; }
 .scale { display: flex; justify-content: space-between; margin-left: 38px; margin-right: 86px; font-size: 11px; color: var(--dim); }
 
 canvas { display: block; width: 100%; }
