@@ -121,6 +121,14 @@ impl PskEngine {
         }
     }
 
+    /// The frame found at `t` did not decode: search again from a symbol after it, rather
+    /// than hold off for the frame's length.
+    pub fn release(&mut self, t: i64) {
+        let from = t + SPS;
+        self.hold.reopen(from);
+        self.search_next = Some(self.search_next.map_or(from, |n| n.min(from)));
+    }
+
     fn filter(&mut self, buf: &Track<Complex64>) {
         let m_hi = buf.end() - 1 - self.delay;
         if m_hi < self.filter_next {

@@ -11,7 +11,7 @@
 ; settings stay, and Skipwave copies them over the first time it runs.
 ;
 ; Built by scripts\package_windows.ps1, which passes the version and the folders:
-;   ISCC /DVersion=1.4.8 /DStage=... /DIcon=...\skipwave.ico /DOutDir=... dist\windows\skipwave.iss
+;   ISCC /DVersion=1.4.9 /DStage=... /DIcon=...\skipwave.ico /DOutDir=... dist\windows\skipwave.iss
 
 #ifndef Version
   #error pass /DVersion=...

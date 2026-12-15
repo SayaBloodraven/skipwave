@@ -145,6 +145,12 @@ pub(crate) trait Assemble: Sized {
         false
     }
 
+    /// Where detections start to count again after `cur` is finished: past the end of its
+    /// last frame, so that one transmission is not read twice.
+    fn done_until(&self, cur: &Cur<Self>, span: i64) -> i64 {
+        cur.frames[cur.frames.len() - 1].t() + span - 32
+    }
+
     fn on_det(&mut self, record: Self::Record, t: i64, hint: Self::Hint) -> Out<Self> {
         if !self.has(record) || t < self.asm().done_until - 64 {
             return Vec::new();
@@ -248,8 +254,9 @@ pub(crate) trait Assemble: Sized {
 
     fn finish(&mut self, cur: Cur<Self>) -> Out<Self> {
         let span = self.span(cur.record);
+        let done = self.done_until(&cur, span);
+        self.asm_mut().done_until = done;
         let last = &cur.frames[cur.frames.len() - 1];
-        self.asm_mut().done_until = last.t() + span - 32;
         let t_end = last.t_end();
         let expected = self.expected_frames(&cur);
         let complete = cur.frames.iter().all(|f| f.ok()) && cur.frames.len() >= expected;

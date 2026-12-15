@@ -367,9 +367,11 @@ impl Monitor {
         let levels: Vec<_> = bw.levels().collect();
         let mut un_rx = Receiver::new(kiss::BW, &[], 1, Some(&kiss::unproto_entries(&kiss::unproto_codebook())));
         un_rx.confirm_end = false;
+        un_rx.retry_failed = true;
         let lone_rx = (bw != kiss::BW).then(|| {
             let mut r = Receiver::new(kiss::BW, &[kiss::LONE_LEVEL], 1, None);
             r.confirm_end = false;
+            r.retry_failed = true;
             r
         });
         let mut bc = Broadcast::new(1);

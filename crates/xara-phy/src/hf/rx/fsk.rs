@@ -79,6 +79,14 @@ impl FskEngine {
         self.search_next = self.stft_next;
     }
 
+    /// The frame found at `t` did not decode: search again from a symbol after it, rather
+    /// than hold off for the frame's length.
+    pub fn release(&mut self, t: i64) {
+        let j = t.div_euclid(HOP) + self.hop_rows;
+        self.hold.reopen(j);
+        self.search_next = self.search_next.min(j).max(self.energy.base);
+    }
+
     fn power(&self, seg: &mut [Complex64]) -> Vec<f64> {
         self.fft.process(seg);
         seg.iter().map(|v| v.norm_sqr()).collect()

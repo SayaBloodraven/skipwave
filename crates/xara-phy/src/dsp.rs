@@ -123,6 +123,13 @@ impl<X: Copy> Hold<X> {
         self.best.take_if(|b| pos - b.0 > self.hold)
     }
 
+    /// Search again from `pos`: whatever was taken before it is forgotten, and the dead time
+    /// after it no longer holds.
+    pub fn reopen(&mut self, pos: i64) {
+        self.best = None;
+        self.block = pos;
+    }
+
     pub fn retain(&mut self, f: impl FnOnce(&mut X) -> bool) {
         self.best.take_if(|b| !f(&mut b.2));
     }

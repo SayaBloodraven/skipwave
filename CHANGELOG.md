@@ -1,5 +1,16 @@
 # Changelog
 
+## Skipwave 1.4.9
+
+- after a frame that fails to decode, a broadcast is searched for again from
+  just after it, not a frame's length later. Another station's frame starting
+  a fraction of a second before a beacon took the search, failed, and hid the
+  beacon (in simulation: 0 of 12 read with the other frame as strong as the
+  beacon, starting 0.05 or 0.15 s earlier; now 12 of 12). On 2026-12-14 VARA
+  read broadcasts Skipwave lost under another link's frames. Broadcasts and
+  the monitor's broadcast receivers only: a link's receiver is unchanged. A
+  frame much stronger than the beacon over most of it still hides it
+
 ## Skipwave 1.4.8
 
 - a broadcast is delivered when its frame decodes even though the control

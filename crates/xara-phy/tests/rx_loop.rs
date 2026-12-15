@@ -424,3 +424,52 @@ fn nothing_before_the_start_given_is_searched() {
         assert_eq!(decoded(&run(&mut rx, &b)), want, "from {from}");
     }
 }
+
+/// Another station's frame, as strong as the broadcast wanted, starting just before it:
+/// the search found the other frame first, which failed to decode, and held off a frame's
+/// length, past the start of the frame wanted. On 2026-12-14 (7.105 MHz) VARA read
+/// broadcasts Skipwave lost under another link's frames. With `retry_failed` the search
+/// starts again after the failed frame, and the frame wanted is read once.
+#[test]
+fn a_frame_just_before_the_one_wanted_does_not_hide_it() {
+    let bw = Bandwidth::Hz500;
+    let m = Modulator::new(bw);
+    let mut fails = Vec::new();
+    for rec in [1, 2, 4].map(|n| Record::new(n).unwrap()) {
+        for d in [-0.15, -0.05] {
+            let mut rng = Rng::new(31);
+            for trial in 0..4 {
+                let n = bw.level(rec).frame_bytes() as usize;
+                let want = random_frame(&mut rng, n);
+                let mut other = random_frame(&mut rng, n);
+                other[n - 1] ^= 0x5a; // another link's frame: it does not decode here
+                let a = normalise(&m.transmission(rec, &[&want], &mut |k| rng.below(k)));
+                let b = normalise(&m.transmission(rec, &[&other], &mut |k| rng.below(k)));
+                let a0 = 96000usize;
+                let b0 = (a0 as f64 + d * 48000.0) as usize;
+                let mut x = vec![0.0; a0 + a.len().max(b.len()) + 96000];
+                for (i, v) in a.iter().enumerate() {
+                    x[a0 + i] += v;
+                }
+                for (i, v) in b.iter().enumerate() {
+                    x[b0 + i] += v;
+                }
+                for v in &mut x {
+                    *v += 0.01 * rng.gauss();
+                }
+                let mut rx = Receiver::new(bw, &[], 1, None);
+                rx.confirm_end = false;
+                rx.retry_failed = true;
+                let head = a0 - 4800;
+                let mut ev = run(&mut rx, &x[..head]);
+                rx.expect_from(&[rec], Some(1), head as i64);
+                ev.extend(run(&mut rx, &x[head..]));
+                let got = decoded(&ev);
+                if got != [want.clone()] {
+                    fails.push((rec, d, trial, got.len()));
+                }
+            }
+        }
+    }
+    assert!(fails.is_empty(), "{fails:?}");
+}

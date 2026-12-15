@@ -46,8 +46,10 @@ impl Unproto {
         let entries = kiss::unproto_entries(&cb);
         let mut rx = Receiver::idle(kiss::BW);
         rx.confirm_end = false;
+        rx.retry_failed = true;
         let mut lone = Receiver::idle(kiss::BW);
         lone.confirm_end = false;
+        lone.retry_failed = true;
         Self {
             bc: Broadcast::new(seed ^ KISS_SALT),
             rx,

@@ -2,7 +2,7 @@
 # crates/xara-ffi, with a window. Linux and Windows. After the NR5P fork's Linux app.
 [package]
 name = "skipwave-app"
-version = "1.4.8"
+version = "1.4.9"
 edition = "2024"
 rust-version = "1.85"
 publish = false

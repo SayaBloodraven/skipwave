@@ -175,6 +175,16 @@ impl Engine {
         }
     }
 
+    /// After a first frame at `t` that did not decode. OFDM keeps its dead time: no
+    /// broadcast is sent with it.
+    fn release(&mut self, t: i64) {
+        match self {
+            Engine::Fsk(e) => e.release(t),
+            Engine::Psk(e) => e.release(t),
+            Engine::Ofdm(_) => {}
+        }
+    }
+
     fn decode(&self, buf: &Track<Complex64>, dec: &FrameDecoder, t: i64, index: usize, k: Hint) -> Option<Decoded> {
         match self {
             Engine::Fsk(e) => e.decode(buf, dec, t, if let Hint::Fsk(d) = k { d } else { 0 }, index),
@@ -207,6 +217,12 @@ pub struct Receiver {
     pub linked: bool,
     pub ctrl_afc: bool,
     pub confirm_end: bool,
+    /// After a first frame that fails to decode, look for another start straight away
+    /// rather than a frame's length later. For broadcasts, where any station may be on the
+    /// air: another station's frame that starts just before the one wanted takes the
+    /// search, fails, and held it off past the wanted frame's start. Links keep the hold, so
+    /// that one transmission is not read twice.
+    pub retry_failed: bool,
     engines: BTreeMap<Record, Engine>,
     asm: Assembly<FrameRx, Wait>,
     muted: Muted,
@@ -231,6 +247,7 @@ impl Receiver {
             linked: false,
             ctrl_afc: true,
             confirm_end: true,
+            retry_failed: false,
             engines: BTreeMap::new(),
             asm: Assembly::new(nframes),
             muted: Muted::default(),
@@ -458,6 +475,11 @@ impl Assemble for Receiver {
         let e = self.engines.get(&record)?;
         let r = e.decode(&self.buf, &self.dec, t, index, k)?;
         self.stats.decode.count(r.ok);
+        if !r.ok && index == 0 && self.retry_failed {
+            if let Some(e) = self.engines.get_mut(&record) {
+                e.release(t);
+            }
+        }
         Some(FrameRx { frame: r, afc_hz: self.afc_hz, missing: false })
     }
 
@@ -504,6 +526,16 @@ impl Assemble for Receiver {
             (r.frame.t_end + g, r.frame.t_end + g + CONFIRM_WINDOWS * CONFIRM_LEN)
         });
         Wait { t1_end: t + span, hyp: k, deadline, confirm }
+    }
+
+    fn done_until(&self, cur: &Pending<FrameRx, Wait>, span: i64) -> i64 {
+        let last = &cur.frames[cur.frames.len() - 1];
+        // A transmission that did not decode may have been another station's frame over
+        // the start of the one wanted, which the engine has been let look for again.
+        if self.retry_failed && !cur.frames.iter().any(|f| f.frame.ok) {
+            return self.asm.done_until.max(cur.t + 64);
+        }
+        last.frame.t + span - 32
     }
 
     fn expected_frames(&self, _: &Pending<FrameRx, Wait>) -> usize {
