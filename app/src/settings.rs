@@ -91,6 +91,8 @@ pub struct Settings {
     pub ui_token: String,
     /// The receive level as a bar rather than a needle.
     pub bar_meter: bool,
+    /// The AFC and speed figures as numbers rather than gauges.
+    pub no_link_gauges: bool,
 }
 
 impl Default for Settings {
@@ -127,6 +129,7 @@ impl Default for Settings {
             record_audio: false,
             ui_token: String::new(),
             bar_meter: false,
+            no_link_gauges: false,
         }
     }
 }

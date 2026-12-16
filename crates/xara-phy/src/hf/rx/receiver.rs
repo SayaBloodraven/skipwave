@@ -20,6 +20,8 @@ const BUF_SECONDS: f64 = 24.0;
 const SEARCH_HZ_LINKED: f64 = 30.0;
 const SEARCH_HZ_UNLINKED: f64 = 117.0;
 const GRACE: i64 = (0.04 * FS3) as i64;
+/// How far either side of when the partner is due (see `partner_gap48`) its frame may start.
+const PARTNER_MARGIN: i64 = (0.25 * FS3) as i64;
 const CONFIRM_GAP: i64 = 8;
 const CONFIRM_GAP_PSK: i64 = 48;
 const CONFIRM_LEN: i64 = 60;
@@ -223,6 +225,13 @@ pub struct Receiver {
     /// search, fails, and held it off past the wanted frame's start. Links keep the hold, so
     /// that one transmission is not read twice.
     pub retry_failed: bool,
+    /// In a link, how long the partner takes to start answering after this station stops
+    /// (48 kHz samples), as the link has measured it. With `retry_failed`, a frame that fails
+    /// and started too early to be the partner's, another station's just before it, is held
+    /// until the partner's could have been read in its place. Handed over at once, the link
+    /// would answer it and key up while the partner was still sending. A frame that starts
+    /// when the partner is due and fails is handed over at once, as before.
+    pub partner_gap48: Option<i64>,
     engines: BTreeMap<Record, Engine>,
     asm: Assembly<FrameRx, Wait>,
     muted: Muted,
@@ -248,6 +257,7 @@ impl Receiver {
             ctrl_afc: true,
             confirm_end: true,
             retry_failed: false,
+            partner_gap48: None,
             engines: BTreeMap::new(),
             asm: Assembly::new(nframes),
             muted: Muted::default(),
@@ -362,6 +372,17 @@ impl Receiver {
     fn lead_samples(&self, record: Record) -> f64 {
         let l = self.bw.level(record);
         f64::from(l.lead_in()) * l.symbol_period() * FS3
+    }
+
+    /// How much longer a failed frame starting at `t` waits for the partner's (see
+    /// `partner_gap48`): none unless it started too early to be the partner's.
+    fn retry_reach(&self, record: Record, t: i64, span: i64) -> i64 {
+        if !(self.retry_failed && self.linked) {
+            return 0;
+        }
+        let (Some(te), Some(gap)) = (self.asm.tx_end48, self.partner_gap48) else { return 0 };
+        let due = (te + gap).div_euclid(DEC) + self.lead_samples(record) as i64;
+        if t >= due - PARTNER_MARGIN { 0 } else { (due + PARTNER_MARGIN - t).min(span) }
     }
 
     fn max_extra(&self, record: Record) -> i64 {
@@ -520,7 +541,8 @@ impl Assemble for Receiver {
         let t = r.frame.t;
         let nframes = self.asm.nframes;
         let body = if nframes == 2 { 2 * span } else { span };
-        let deadline = t + body + tail + GRACE + if r.frame.ok { 0 } else { self.max_extra(record) };
+        let reach = self.retry_reach(record, t, span);
+        let deadline = t + body + tail + GRACE + if r.frame.ok { 0 } else { self.max_extra(record) + reach };
         let confirm = (r.frame.ok && nframes == 1 && self.confirm_end).then(|| {
             let g = if psk { CONFIRM_GAP_PSK } else { CONFIRM_GAP };
             (r.frame.t_end + g, r.frame.t_end + g + CONFIRM_WINDOWS * CONFIRM_LEN)
@@ -533,7 +555,16 @@ impl Assemble for Receiver {
         // A transmission that did not decode may have been another station's frame over
         // the start of the one wanted, which the engine has been let look for again.
         if self.retry_failed && !cur.frames.iter().any(|f| f.frame.ok) {
-            return self.asm.done_until.max(cur.t + 64);
+            // In a link only as far as the partner's could start, and not at all for a frame
+            // that started when the partner was due: a later start in the same frame is the
+            // frame again, and noise read as one frame after another floods the link.
+            if !self.linked {
+                return self.asm.done_until.max(cur.t + 64);
+            }
+            let reach = self.retry_reach(cur.record, cur.t, span);
+            if reach > 0 {
+                return self.asm.done_until.max(cur.t + 64 + reach);
+            }
         }
         last.frame.t + span - 32
     }

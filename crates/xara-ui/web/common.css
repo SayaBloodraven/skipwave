@@ -114,10 +114,14 @@ h2 { margin: 0 0 10px; font-size: 13px; text-transform: uppercase; letter-spacin
 .gauge .zone.good { stroke: var(--good); }
 .gauge .zone.warn { stroke: var(--warn); }
 .gauge .zone.bad { stroke: var(--bad); }
+.gauge .zone.track { stroke: var(--bar); }
+.gauge .zone.reached { stroke: var(--accent); }
+.gauges { display: flex; justify-content: space-around; gap: 8px; margin-bottom: 8px; }
+.gauges .gauge svg { width: 190px; }
+.with-gauges .as-number { display: none; }
 .gauge line.tick { stroke: var(--dim); stroke-width: 1; }
 .gauge text { text-anchor: middle; font-family: var(--mono); }
 .gauge text.tick { font-size: 9px; fill: var(--dim); }
-.gauge .name { font-size: 11px; fill: var(--dim); }
 .gauge .reading { font-size: 12px; fill: var(--text); }
 .gauge .needle { stroke: var(--text); stroke-width: 2; stroke-linecap: round; }
 .gauge .hub, .gauge .peak { fill: var(--text); }

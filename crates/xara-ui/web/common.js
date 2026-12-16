@@ -94,6 +94,81 @@ function waterfallPage(key, message) {
   return { conn, wf };
 }
 
+// A needle dial: a scale lo..hi with coloured zones (good, warn or bad) or, with none, one
+// track filled up to the needle; ticks every step; and a reading under the hub.
+function dial(id, spec) {
+  const el = $(id), NS = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(NS, "svg");
+  svg.setAttribute("viewBox", "0 0 176 108");
+  el.replaceChildren(svg);
+  el.title = spec.title;
+  const add = (tag, attrs, parent = svg) => {
+    const e = document.createElementNS(NS, tag);
+    for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+    parent.appendChild(e);
+    return e;
+  };
+  const C = [88, 80], R = 66, { lo, hi } = spec;
+  const at = (r, th) => [C[0] + r * Math.cos(th), C[1] - r * Math.sin(th)];
+  const angle = (v) => Math.PI * (1 - Math.max(0, Math.min(1, (v - lo) / (hi - lo))));
+  const path = (a, b, cls) => {
+    const [x0, y0] = at(R, angle(a)), [x1, y1] = at(R, angle(b));
+    return add("path", { d: `M${x0} ${y0} A${R} ${R} 0 0 1 ${x1} ${y1}`, class: cls });
+  };
+  if (spec.zones) for (const [a, b, z] of spec.zones) path(a, b, `zone ${z}`);
+  else path(lo, hi, "zone track");
+  const fill = spec.zones ? null : add("path", { class: "zone reached" });
+  for (let v = lo; v <= hi + 1e-9; v += spec.step) {
+    const th = angle(v), [x0, y0] = at(R + 5, th), [x1, y1] = at(R + 9, th), [tx, ty] = at(R + 21, th);
+    add("line", { x1: x0, y1: y0, x2: x1, y2: y1, class: "tick" });
+    add("text", { x: tx, y: ty + 3, class: "tick" }).textContent = lo < 0 ? minus(v) : String(v);
+  }
+  const needle = add("line", { x1: C[0], y1: C[1], x2: C[0], y2: C[1] - R, class: "needle" });
+  add("circle", { cx: C[0], cy: C[1], r: 4, class: "hub" });
+  const val = add("text", { x: C[0], y: C[1] + 20, class: "reading" });
+  return (value, text) => {
+    const v = value === null ? spec.rest : value;
+    const [x, y] = at(R - 2, angle(v));
+    needle.setAttribute("x2", x);
+    needle.setAttribute("y2", y);
+    if (fill) {
+      const [x0, y0] = at(R, angle(lo)), [x1, y1] = at(R, angle(v));
+      fill.setAttribute("d", value === null || v <= lo ? "" : `M${x0} ${y0} A${R} ${R} 0 0 1 ${x1} ${y1}`);
+    }
+    val.textContent = text;
+  };
+}
+
+// How far the other station is off frequency, centre zero: left below, right above.
+function afcDial(id) {
+  const d = dial(id, {
+    lo: -50, hi: 50, step: 25, rest: 0,
+    zones: [[-50, -30, "warn"], [-30, 30, "good"], [30, 50, "warn"]],
+    title: "How far the other station is off frequency, as the modem tracks it: straight up is spot on, left below, right above",
+  });
+  return (afc) => d(afc, afc === null ? "AFC -" : `AFC ${afc > 0 ? "+" : afc < 0 ? "\u2212" : ""}${Math.abs(afc).toFixed(1)} Hz`);
+}
+
+// The link's speed level, 1 up to the bandwidth's highest, with the bitrate under it.
+function speedDial(id) {
+  const made = {};
+  return (bw, level, bitrate) => {
+    const top = bw === "500" ? 13 : bw === "2300" ? 16 : 17;
+    if (made.top !== top) {
+      made.top = top;
+      // Ticks that end on the top level: 1 4 7 10 13, 0 4 8 12 16, 1 5 9 13 17.
+      const lo = top === 16 ? 0 : 1;
+      made.d = dial(id, {
+        lo, hi: top, step: (top - lo) / 4, rest: lo,
+        title: "The link's speed level and bitrate: it climbs as conditions allow and drops back when they fade",
+      });
+    }
+    const text = level === null ? "Speed -"
+      : bitrate ? `L${level} \u00b7 ${bitrate.bps} bps ${bitrate.tx ? "\u2191" : "\u2193"}` : `L${level}`;
+    made.d(level, text);
+  };
+}
+
 // One needle gauge for both directions: the receive level on VARA's scale and zones, or while
 // this station transmits, the TX level in dBFS, coloured as the TX bar is.
 function gauge(id) {
@@ -113,7 +188,6 @@ function gauge(id) {
   const needle = add("line", { x1: C[0], y1: C[1], x2: C[0] - R, y2: C[1], class: "needle" });
   add("circle", { cx: C[0], cy: C[1], r: 4, class: "hub" });
   const hold = add("circle", { r: 2.5, class: "peak" });
-  const name = add("text", { x: C[0], y: C[1] - 22, class: "name" });
   const val = add("text", { x: C[0], y: C[1] + 20, class: "reading" });
   const SCALES = {
     rx: { lo: VU_MIN, hi: VU_MAX, step: 10, shift: VU_OFFSET, zones: [[VU_MIN, -34.5, "warn"], [-34.5, -4.5, "good"], [-4.5, VU_MAX, "bad"]] },
@@ -136,7 +210,6 @@ function gauge(id) {
         add("line", { x1: x0, y1: y0, x2: x1, y2: y1, class: "tick" }, dial);
         add("text", { x: tx2, y: ty2 + 3, class: "tick" }, dial).textContent = minus(db);
       }
-      name.textContent = tx ? "TX" : "RX";
       el.title = tx
         ? "The transmit audio level in dBFS; the needle shows RX again when transmitting stops"
         : "On VARA's scale (dBFS + 17.3): aim for the green, about -20; red is too hot. While transmitting it shows TX";
@@ -156,8 +229,9 @@ function gauge(id) {
     hold.setAttribute("cx", px);
     hold.setAttribute("cy", py);
     const vu = Math.round(v);
-    val.textContent = none ? "-" : tx ? `${m.rms.toFixed(1)} dBFS`
-      : `${minus(vu)} dB \u00b7 ${v > -4.5 ? "too hot" : v < -34.5 ? "low" : "good"}`;
+    // Which level it shows goes with the reading, clear of the needle's path.
+    val.textContent = (tx ? "TX " : "RX ") + (none ? "-" : tx ? `${m.rms.toFixed(1)} dBFS`
+      : `${minus(vu)} dB \u00b7 ${v > -4.5 ? "too hot" : v < -34.5 ? "low" : "good"}`);
   };
 }
 

@@ -89,6 +89,9 @@ pub struct Listen {
     pub levels: Vec<Record>,
     pub nframes: usize,
     pub linked: bool,
+    /// How long the partner takes to start answering after this station stops, once the
+    /// link has measured it.
+    pub partner_gap: Option<Time>,
 }
 
 pub type Output = crate::session::Output<Tx, Listen>;
@@ -456,6 +459,7 @@ impl Session {
             levels: if receiving { self.expected_levels() } else { Vec::new() },
             nframes: self.nframes(),
             linked: !matches!(self.state, State::Listen | State::Answering | State::Calling | State::HeaderSent),
+            partner_gap: (!self.carry.timing.unset).then(|| self.carry.timing.ctrl_delay.max(0) * TICK),
         };
         self.core.out.push_back(Output::Listen(l));
     }

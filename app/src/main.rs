@@ -1020,41 +1020,63 @@ impl App {
                 badge(ui, "PTT", st.ptt, Color32::from_rgb(220, 50, 50));
             });
         });
-        let mut needle = !self.settings.lock().unwrap_or_else(PoisonError::into_inner).bar_meter;
-        ui.horizontal(|ui| {
-            ui.vertical(|ui| {
-                egui::Grid::new("status").num_columns(4).spacing([24.0, 4.0]).show(ui, |ui| {
-                    let dash = || "–".to_string();
-                    stat(ui, "Speed level", st.level.map_or_else(dash, |l| l.to_string()));
-                    stat(
-                        ui,
-                        "Bitrate",
-                        st.bps.map_or_else(dash, |b| format!("{b} bps {}", if st.tx { "↑ TX" } else { "↓ RX" })),
-                    );
-                    stat(ui, "S/N", st.sn.map_or_else(dash, |v| format!("{v:+.1} dB")));
-                    stat(ui, "AFC", st.afc.map_or_else(dash, |v| format!("{v:+.1} Hz")));
-                    ui.end_row();
-                    stat(ui, "Bandwidth", if st.bw.is_empty() { dash() } else { format!("{} Hz", st.bw) });
-                    stat(ui, "Modulation", if st.modulation.is_empty() { dash() } else { st.modulation.clone() });
-                    stat(ui, "Attempts", st.attempts.to_string());
-                    stat(ui, "Buffer", format!("{} bytes", st.buffer));
-                    ui.end_row();
-                });
+        let (mut needle, mut gauges) = {
+            let s = self.settings.lock().unwrap_or_else(PoisonError::into_inner);
+            (!s.bar_meter, !s.no_link_gauges)
+        };
+        let dash = || "–".to_string();
+        let transmitting = st.ptt || st.tuning;
+        if gauges {
+            // The gauges in a row, and under them the figures they do not show.
+            gauge_row(ui, needle, &st);
+            egui::Grid::new("status").num_columns(5).spacing([24.0, 4.0]).show(ui, |ui| {
+                stat(ui, "S/N", st.sn.map_or_else(dash, |v| format!("{v:+.1} dB")));
+                stat(ui, "Bandwidth", if st.bw.is_empty() { dash() } else { format!("{} Hz", st.bw) });
+                stat(ui, "Modulation", if st.modulation.is_empty() { dash() } else { st.modulation.clone() });
+                stat(ui, "Attempts", st.attempts.to_string());
+                stat(ui, "Buffer", format!("{} bytes", st.buffer));
+                ui.end_row();
             });
-            if needle {
-                ui.add_space(16.0);
-                level_needle(ui, st.ptt || st.tuning, st.rx_rms, st.tx_rms);
-            }
-        });
+        } else {
+            ui.horizontal(|ui| {
+                ui.vertical(|ui| {
+                    egui::Grid::new("status").num_columns(4).spacing([24.0, 4.0]).show(ui, |ui| {
+                        stat(ui, "Speed level", st.level.map_or_else(dash, |l| l.to_string()));
+                        stat(
+                            ui,
+                            "Bitrate",
+                            st.bps.map_or_else(dash, |b| format!("{b} bps {}", if st.tx { "↑ TX" } else { "↓ RX" })),
+                        );
+                        stat(ui, "S/N", st.sn.map_or_else(dash, |v| format!("{v:+.1} dB")));
+                        stat(ui, "AFC", st.afc.map_or_else(dash, |v| format!("{v:+.1} Hz")));
+                        ui.end_row();
+                        stat(ui, "Bandwidth", if st.bw.is_empty() { dash() } else { format!("{} Hz", st.bw) });
+                        stat(ui, "Modulation", if st.modulation.is_empty() { dash() } else { st.modulation.clone() });
+                        stat(ui, "Attempts", st.attempts.to_string());
+                        stat(ui, "Buffer", format!("{} bytes", st.buffer));
+                        ui.end_row();
+                    });
+                });
+                if needle {
+                    ui.add_space(16.0);
+                    level_needle(ui, transmitting, st.rx_rms, st.tx_rms);
+                }
+            });
+        }
         if !needle {
             rx_meter(ui, st.rx_rms);
             meter(ui, "TX", st.tx_rms);
         }
-        if ui.checkbox(&mut needle, "Needle meter (RX, and TX while transmitting)").changed() {
-            let mut s = self.settings.lock().unwrap_or_else(PoisonError::into_inner);
-            s.bar_meter = !needle;
-            let _ = s.save();
-        }
+        ui.horizontal(|ui| {
+            let n = ui.checkbox(&mut needle, "Needle meter (RX, and TX while transmitting)").changed();
+            let g = ui.checkbox(&mut gauges, "AFC and speed gauges").changed();
+            if n || g {
+                let mut s = self.settings.lock().unwrap_or_else(PoisonError::into_inner);
+                s.bar_meter = !needle;
+                s.no_link_gauges = !gauges;
+                let _ = s.save();
+            }
+        });
         // Tune: a steady carrier to set the radio's ALC, with the TX drive live
         ui.add_space(4.0);
         ui.horizontal(|ui| {
@@ -1224,54 +1246,177 @@ fn rx_meter(ui: &mut egui::Ui, rms_dbfs: f64) {
     });
 }
 
-/// One gauge for both directions: the receive level on VARA's scale and zones, or while this
-/// station transmits, the TX level in dBFS, as the TX bar colours it.
-fn level_needle(ui: &mut egui::Ui, tx: bool, rx_dbfs: f64, tx_dbfs: f64) {
+/// A needle gauge: a scale from `lo` to `hi` with coloured `zones` (or, with none, one track
+/// filled up to the needle), ticks every `step`, and a reading under the hub.
+struct Gauge<'a> {
+    lo: f64,
+    hi: f64,
+    zones: &'a [(f64, f64, Color32)],
+    step: f64,
+    /// Where the needle points; None rests it at `rest`.
+    value: Option<f64>,
+    rest: f64,
+    text: String,
+    hover: String,
+}
+
+const YELLOW: Color32 = Color32::from_rgb(200, 160, 40);
+const GREEN: Color32 = Color32::from_rgb(60, 160, 90);
+const RED: Color32 = Color32::from_rgb(210, 60, 60);
+const BLUE: Color32 = Color32::from_rgb(70, 130, 220);
+
+const GAUGE: egui::Vec2 = egui::vec2(176.0, 108.0);
+
+fn gauge(ui: &mut egui::Ui, g: &Gauge) {
     use std::f32::consts::PI;
-    let (yellow, green, red) =
-        (Color32::from_rgb(200, 160, 40), Color32::from_rgb(60, 160, 90), Color32::from_rgb(210, 60, 60));
-    let (lo, hi, zones, step, value, text) = if tx {
-        let text = if tx_dbfs <= -119.0 { "–".to_string() } else { format!("{tx_dbfs:.1} dBFS") };
-        (-60.0, 0.0, [(-60.0, -15.0, green), (-15.0, -4.8, yellow), (-4.8, 0.0, red)], 15, tx_dbfs, text)
-    } else {
-        let reading = vu_reading(rx_dbfs);
-        let text = reading.map_or_else(|| "–".to_string(), |(vu, verdict)| format!("{vu:+.0} dB · {verdict}"));
-        let value = reading.map_or(VU_MIN, |(vu, _)| vu);
-        (VU_MIN, VU_MAX, [(VU_MIN, VU_LOW, yellow), (VU_LOW, VU_HIGH, green), (VU_HIGH, VU_MAX, red)], 10, value, text)
-    };
-    let (rect, resp) = ui.allocate_exact_size(egui::vec2(176.0, 108.0), egui::Sense::hover());
+    let (rect, resp) = ui.allocate_exact_size(GAUGE, egui::Sense::hover());
     let c = egui::pos2(rect.center().x, rect.bottom() - 28.0);
     let r = 66.0_f32;
-    let angle = |v: f64| PI * (1.0 - ((v - lo) / (hi - lo)).clamp(0.0, 1.0) as f32);
+    let angle = |v: f64| PI * (1.0 - ((v - g.lo) / (g.hi - g.lo)).clamp(0.0, 1.0) as f32);
     let at = |rad: f32, th: f32| c + egui::vec2(rad * th.cos(), -rad * th.sin());
     let p = ui.painter();
-    for (from, to, col) in zones {
+    let arc = |from: f64, to: f64, col: Color32| {
         let (a, b) = (angle(from), angle(to));
         let pts: Vec<egui::Pos2> = (0..=24).map(|k| at(r, a + (b - a) * k as f32 / 24.0)).collect();
         p.add(egui::Shape::line(pts, egui::Stroke::new(7.0_f32, col)));
+    };
+    let v = g.value.unwrap_or(g.rest).clamp(g.lo, g.hi);
+    if g.zones.is_empty() {
+        arc(g.lo, g.hi, ui.visuals().extreme_bg_color);
+        if g.value.is_some() {
+            arc(g.lo, v, BLUE);
+        }
+    }
+    for &(from, to, col) in g.zones {
+        arc(from, to, col);
     }
     let weak = ui.visuals().weak_text_color();
-    for db in (lo as i32..=hi as i32).step_by(step) {
-        let th = angle(f64::from(db));
+    let mut t = g.lo;
+    while t <= g.hi + 1e-9 {
+        let th = angle(t);
         p.line_segment([at(r + 5.0, th), at(r + 9.0, th)], egui::Stroke::new(1.0_f32, weak));
-        let label = if db > 0 { format!("+{db}") } else { db.to_string() };
+        let label = if t > 0.0 && g.lo < 0.0 { format!("+{t:.0}") } else { format!("{t:.0}") };
         p.text(at(r + 21.0, th), egui::Align2::CENTER_CENTER, label, egui::FontId::proportional(9.5), weak);
+        t += g.step;
     }
     let strong = ui.visuals().strong_text_color();
-    let th = angle(value);
-    p.line_segment([c, at(r - 2.0, th)], egui::Stroke::new(2.0_f32, strong));
+    p.line_segment([c, at(r - 2.0, angle(v))], egui::Stroke::new(2.0_f32, strong));
     p.circle_filled(c, 4.0, strong);
-    let name = if tx { "TX" } else { "RX" };
-    p.text(c + egui::vec2(0.0, -24.0), egui::Align2::CENTER_CENTER, name, egui::FontId::monospace(11.0), weak);
-    p.text(c + egui::vec2(0.0, 16.0), egui::Align2::CENTER_CENTER, text, egui::FontId::monospace(12.0), strong);
-    resp.on_hover_text(if tx {
-        format!("The transmit audio level, {tx_dbfs:.1} dBFS. The needle shows RX again when transmitting stops.")
+    p.text(c + egui::vec2(0.0, 16.0), egui::Align2::CENTER_CENTER, &g.text, egui::FontId::monospace(12.0), strong);
+    resp.on_hover_text(&g.hover);
+}
+
+/// One gauge for both directions: the receive level on VARA's scale and zones, or while this
+/// station transmits, the TX level in dBFS, as the TX bar colours it.
+fn level_needle(ui: &mut egui::Ui, tx: bool, rx_dbfs: f64, tx_dbfs: f64) {
+    // Which level it shows goes with the reading, clear of the needle's path.
+    if tx {
+        let text = if tx_dbfs <= -119.0 { "TX –".to_string() } else { format!("TX {tx_dbfs:.1} dBFS") };
+        gauge(
+            ui,
+            &Gauge {
+                lo: -60.0,
+                hi: 0.0,
+                zones: &[(-60.0, -15.0, GREEN), (-15.0, -4.8, YELLOW), (-4.8, 0.0, RED)],
+                step: 15.0,
+                value: (tx_dbfs > -119.0).then_some(tx_dbfs),
+                rest: -60.0,
+                text,
+                hover: format!(
+                    "The transmit audio level, {tx_dbfs:.1} dBFS. The needle shows RX again when transmitting stops."
+                ),
+            },
+        );
     } else {
-        format!(
-            "The receive level as VARA's VU meter shows it ({rx_dbfs:.1} dBFS + 17.3). Aim for the green, about -20; \
-             red is too hot (turn the radio's or SDR's audio down), yellow too low. While transmitting it shows TX."
-        )
+        let reading = vu_reading(rx_dbfs);
+        gauge(
+            ui,
+            &Gauge {
+                lo: VU_MIN,
+                hi: VU_MAX,
+                zones: &[(VU_MIN, VU_LOW, YELLOW), (VU_LOW, VU_HIGH, GREEN), (VU_HIGH, VU_MAX, RED)],
+                step: 10.0,
+                value: reading.map(|(vu, _)| vu),
+                rest: VU_MIN,
+                text: reading.map_or_else(|| "RX –".to_string(), |(vu, verdict)| format!("RX {vu:+.0} dB · {verdict}")),
+                hover: format!(
+                    "The receive level as VARA's VU meter shows it ({rx_dbfs:.1} dBFS + 17.3). Aim for the green, about -20; \
+                     red is too hot (turn the radio's or SDR's audio down), yellow too low. While transmitting it shows TX."
+                ),
+            },
+        );
+    }
+}
+
+/// The gauges side by side, spread out as the window allows.
+fn gauge_row(ui: &mut egui::Ui, needle: bool, st: &status::Status) {
+    let n = if needle { 3.0 } else { 2.0 };
+    ui.horizontal(|ui| {
+        // The end figures of a scale stick out past the gauge either side.
+        let over = 10.0;
+        let gap = (ui.available_width() - n * GAUGE.x - 2.0 * over) / (n - 1.0);
+        ui.spacing_mut().item_spacing.x = 0.0;
+        let gap = gap.clamp(18.0, 48.0);
+        ui.add_space(over);
+        if needle {
+            level_needle(ui, st.ptt || st.tuning, st.rx_rms, st.tx_rms);
+            ui.add_space(gap);
+        }
+        afc_gauge(ui, st.afc);
+        ui.add_space(gap);
+        speed_gauge(ui, &st.bw, st.level, st.bps, st.tx);
     });
+}
+
+/// How far the other station is off frequency, centre zero: left for below, right for above.
+const AFC_SPAN: f64 = 50.0;
+
+fn afc_gauge(ui: &mut egui::Ui, afc: Option<f64>) {
+    gauge(
+        ui,
+        &Gauge {
+            lo: -AFC_SPAN,
+            hi: AFC_SPAN,
+            zones: &[(-AFC_SPAN, -30.0, YELLOW), (-30.0, 30.0, GREEN), (30.0, AFC_SPAN, YELLOW)],
+            step: 25.0,
+            value: afc,
+            rest: 0.0,
+            text: afc.map_or_else(|| "AFC –".to_string(), |v| format!("AFC {v:+.1} Hz")),
+            hover: "How far the other station is off frequency, as the modem tracks it: straight up is spot on, \
+                    left below, right above."
+                .to_string(),
+        },
+    );
+}
+
+/// The link's speed level, 1 up to the bandwidth's highest, with the bitrate under it.
+fn speed_gauge(ui: &mut egui::Ui, bw: &str, level: Option<u64>, bps: Option<u64>, tx: bool) {
+    let top = match bw {
+        "500" => 13.0,
+        "2300" => 16.0,
+        _ => 17.0,
+    };
+    let text = match (level, bps) {
+        (Some(l), Some(b)) => format!("L{l} · {b} bps {}", if tx { "↑" } else { "↓" }),
+        (Some(l), None) => format!("L{l}"),
+        _ => "Speed –".to_string(),
+    };
+    // Ticks that end on the top level: 1 4 7 10 13, 0 4 8 12 16, 1 5 9 13 17.
+    let lo = if top == 16.0 { 0.0 } else { 1.0 };
+    gauge(
+        ui,
+        &Gauge {
+            lo,
+            hi: top,
+            zones: &[],
+            step: (top - lo) / 4.0,
+            value: level.map(|l| l as f64),
+            rest: lo,
+            text,
+            hover: "The link's speed level and bitrate: it climbs as conditions allow and drops back when they fade."
+                .to_string(),
+        },
+    );
 }
 
 /// An audio level bar, -60…0 dBFS.
@@ -1468,6 +1613,37 @@ fn main() -> eframe::Result<()> {
 mod tests {
     use super::*;
     use std::time::Instant;
+
+    /// The gauges' figures stay clear of each other, from the narrowest window up.
+    #[test]
+    fn gauge_labels_do_not_collide() {
+        for width in [584.0, 700.0, 1100.0] {
+            for needle in [true, false] {
+                let ctx = egui::Context::default();
+                let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(width, 200.0));
+                let input = egui::RawInput { screen_rect: Some(screen), ..Default::default() };
+                let st = status::Status { bw: "500".into(), rx_rms: -38.0, tx_rms: -120.0, ..Default::default() };
+                let out = ctx.run(input, |ctx| {
+                    egui::CentralPanel::default().frame(egui::Frame::none()).show(ctx, |ui| gauge_row(ui, needle, &st));
+                });
+                let texts: Vec<egui::Rect> = out
+                    .shapes
+                    .iter()
+                    .filter_map(|s| match &s.shape {
+                        egui::Shape::Text(t) => Some(t.visual_bounding_rect()),
+                        _ => None,
+                    })
+                    .collect();
+                assert!(texts.len() > 10, "only {} labels drawn", texts.len());
+                for (i, a) in texts.iter().enumerate() {
+                    assert!(a.left() >= 0.0 && a.right() <= width, "{width}: {a:?} is cut off");
+                    for b in &texts[i + 1..] {
+                        assert!(!a.expand2(egui::vec2(1.5, 0.0)).intersects(*b), "{width}: {a:?} on {b:?}");
+                    }
+                }
+            }
+        }
+    }
 
     #[test]
     fn the_rx_meter_reads_as_varas_does() {

@@ -20,15 +20,20 @@
       <span id="state" class="state">-</span>
       <span id="peer" class="peer"></span>
     </div>
+    <div class="gauges" id="link-gauges" hidden>
+      <div class="gauge" id="afc-gauge"></div>
+      <div class="gauge" id="speed-gauge"></div>
+    </div>
     <div class="tiles">
-      <div class="tile"><label>Level</label><b id="level">-</b></div>
-      <div class="tile"><label>Bitrate</label><b id="bps">-</b><small id="dir"></small></div>
+      <div class="tile as-number"><label>Level</label><b id="level">-</b></div>
+      <div class="tile as-number"><label>Bitrate</label><b id="bps">-</b><small id="dir"></small></div>
       <div class="tile"><label>S/N (dB)</label><b id="sn">-</b></div>
-      <div class="tile"><label>AFC (Hz)</label><b id="afc">-</b></div>
+      <div class="tile as-number"><label>AFC (Hz)</label><b id="afc">-</b></div>
       <div class="tile"><label>Attempts</label><b id="tries">-</b></div>
       <div class="tile"><label>buffer (bytes)</label><b id="buffer">-</b></div>
       <div class="tile wide"><label>Modulation</label><b id="modulation">-</b></div>
     </div>
+    <label class="toggle"><input type="checkbox" id="gauges-on"> AFC and speed gauges</label>
   </section>
   <section class="card audio">
     <div class="leds">

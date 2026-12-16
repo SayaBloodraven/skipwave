@@ -5,7 +5,12 @@ use crate::hf::ctrl::{COMB, Codeword, Fmt, family, family_comb};
 use crate::hf::level::Bandwidth;
 use num_complex::Complex64;
 
-pub const HOP: i64 = 16;
+/// Spectra every 8 samples (1/16 symbol): a frame right at the hit limit is found wherever
+/// it falls against the grid. At 16, one in four just-detectable announcements was lost to
+/// the grid alone (KD0REX, 2026-12-15; about 0.3 dB in simulation).
+pub const HOP: i64 = 8;
+/// Rows per 1/8 symbol, the unit the detection hold is counted in.
+const EIGHTH: i64 = 16 / HOP;
 pub const NS: usize = 128;
 pub const ROWS: i64 = NS as i64 / HOP;
 const COMB_TONES: usize = COMB as usize;
@@ -127,7 +132,7 @@ impl CtrlDetector {
             tabs: Vec::new(),
             stft: Stft::new(ROWS as usize * 40),
             search_next: [None; 3],
-            holds: Fmt::ALL.map(|f| Hold::new(2, 4 * (f.params().nsym as i64 - 1))),
+            holds: Fmt::ALL.map(|f| Hold::new(2 * EIGHTH, 4 * EIGHTH * (f.params().nsym as i64 - 1))),
         };
         d.set_entries(entries);
         d

@@ -1,5 +1,20 @@
 # Changelog
 
+## Skipwave 1.4.12
+
+- announcements of broadcasts right at the edge of hearing are found more
+  often. The search steps twice as finely in time, so one that is just strong
+  enough is found wherever it falls against the steps (in simulation 47%
+  against 36% at -15.5 dB; none found in an hour of noise by either). KD0REX's
+  beacon of 2026-12-15 was missed by the monitor for this alone
+- in a link, another station's frame that starts just before the partner's and
+  fails to decode no longer hides the partner's
+- AFC and speed gauges beside the needle meter, in the app and the web UI; a
+  tick box puts the plain figures back. The needle meter's reading says RX or
+  TX
+- the log has each broadcast handed to the KISS host (VarAC) in full, as
+  "< KISS cmd 02 20 B ...", to compare with another modem's copy
+
 ## Skipwave 1.4.11
 
 - a short burst of another station's signal on top of a 500 Hz frame no

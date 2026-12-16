@@ -409,6 +409,15 @@ impl<M: Modem> Tnc<M> {
         }
     }
 
+    /// A broadcast handed to the KISS host, in full: what VarAC was given can be compared
+    /// with another modem's copy, line for line.
+    fn log_kiss(&self, cmd: u8, d: &[u8]) {
+        if crate::log::to_file() {
+            let at = secs(self.station.now());
+            crate::log::line(false, format_args!("{at:10.3} < KISS cmd {cmd:02x} {} B \"{}\"", d.len(), escaped(d)));
+        }
+    }
+
     fn trace(&self, s: &str) {
         self.echo(&format!("  {s}"));
         self.emit(|| Event::Trace(s.to_string()));
@@ -683,6 +692,7 @@ impl<M: Modem> Tnc<M> {
                 Report::UnencryptedLink => self.say(Response::UnencryptedLink),
                 Report::Line(l) => self.say(Response::Line(l)),
                 Report::Kiss(cmd, data) => {
+                    self.log_kiss(cmd.byte(), &data);
                     let s = self.rx.kiss(cmd.byte(), &data);
                     self.received(s);
                     if let Some(k) = &self.kiss {

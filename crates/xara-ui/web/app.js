@@ -38,6 +38,19 @@ $("mon-detail").addEventListener("change", (e) => {
   mlog.render();
 });
 const rx = meter("rx", true), tx = meter("tx"), needle = gauge("gauge");
+const afcGauge = afcDial("afc-gauge"), speedGauge = speedDial("speed-gauge");
+let gaugesOn = pref.get("xara.link_gauges", "on") !== "off";
+const showGauges = () => {
+  $("link-gauges").hidden = !gaugesOn;
+  document.querySelector(".card.link").classList.toggle("with-gauges", gaugesOn);
+  $("gauges-on").checked = gaugesOn;
+};
+showGauges();
+$("gauges-on").addEventListener("change", (e) => {
+  gaugesOn = e.target.checked;
+  pref.set("xara.link_gauges", gaugesOn ? "on" : "off");
+  showGauges();
+});
 let needleOn = pref.get("xara.needle", "on") !== "off";
 const showMeters = () => {
   $("gauge").hidden = !needleOn;
@@ -156,6 +169,8 @@ function status(s) {
   $("dir").textContent = s.bitrate ? (s.bitrate.tx ? "bps TX" : "bps RX") : "";
   $("sn").textContent = s.sn === null ? "-" : s.sn.toFixed(1);
   $("afc").textContent = s.afc === null ? "-" : (s.afc > 0 ? "+" : "") + s.afc.toFixed(1);
+  afcGauge(s.afc);
+  speedGauge(s.bw, linked && s.level != null ? s.level : null, linked ? s.bitrate : null);
   $("tries").textContent = `${s.attempts} / ${s.retries}`;
   $("buffer").textContent = s.buffer;
   $("modulation").textContent = linked && s.modulation ? s.modulation : "-";

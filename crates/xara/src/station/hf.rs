@@ -421,6 +421,10 @@ impl Modem for Station {
         self.rx.set_ctrl_entries((!entries.is_empty()).then_some(&entries[..]));
         self.rx.expect(&l.levels, Some(l.nframes));
         self.rx.linked = l.linked;
+        // Another station's frame just before the partner's no longer hides it (see
+        // `partner_gap48`).
+        self.rx.retry_failed = l.linked;
+        self.rx.partner_gap48 = l.partner_gap;
         self.c.listen = Some(l);
     }
 
