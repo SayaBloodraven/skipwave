@@ -51,7 +51,9 @@ impl Status {
             state: s("state"),
             peer: s("peer"),
             bw: s("bw"),
-            level: v.get("level").and_then(serde_json::Value::as_u64).filter(|_| rate.is_some_and(|r| !r.is_null())),
+            // The level the bitrate belongs to, also outside a link, where the session's own
+            // level stays at 1 whatever broadcasts come in at.
+            level: rate.and_then(|r| r.get("level")).and_then(serde_json::Value::as_u64),
             bps: rate.and_then(|r| r.get("bps")).and_then(serde_json::Value::as_u64),
             tx: rate.and_then(|r| r.get("tx")).and_then(serde_json::Value::as_bool).unwrap_or(false),
             modulation: v.get("modulation").and_then(|m| m.as_str()).unwrap_or_default().to_string(),
@@ -405,6 +407,12 @@ mod tests {
         let s = Status::parse(m).unwrap();
         assert_eq!((s.state.as_str(), s.peer.as_str(), s.bw.as_str()), ("Receiving", "N1CALL", "2300"));
         assert_eq!((s.level, s.bps, s.sn, s.afc), (Some(7), Some(2412), Some(11.25), None));
+        // A broadcast heard between links: its level, not the idle session's.
+        let idle = m
+            .replace(r#""level":7,"peer""#, r#""level":1,"peer""#)
+            .replace(r#""level":7,"bps":2412"#, r#""level":2,"bps":41"#);
+        let s = Status::parse(&idle).unwrap();
+        assert_eq!((s.level, s.bps), (Some(2), Some(41)));
         assert_eq!(s.modulation, "OFDM 49 carriers · QPSK");
         assert!(s.ptt && !s.busy && !s.clip && !s.tuning);
         assert_eq!(s.drive, Some(0.0));

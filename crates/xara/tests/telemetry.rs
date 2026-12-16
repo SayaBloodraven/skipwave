@@ -75,6 +75,24 @@ fn connect_seen_through_feed() {
     assert_eq!(s.dropped, 0);
 }
 
+/// Between links the speed is the last broadcast's, and goes once nothing has come for a while.
+#[test]
+fn the_speed_of_a_broadcast_settles() {
+    let mut lab = Lab::new(2);
+    let f = feeds(&mut lab);
+    let (mut a, mut b) = (lab.attach(0), lab.attach(1));
+    lab.settle();
+    b.send("LISTEN CQ");
+    a.send("CQFRAME N0CALL 500");
+    let heard = |_: &Lab| f[1].peek().bitrate.is_some();
+    assert!(lab.run_until(15.0, heard), "{:?}", b.since(0));
+    assert_eq!(f[1].peek().link.state, "Listen");
+    lab.run_until(12.0, |_| false);
+    assert!(f[1].peek().bitrate.is_some_and(|b| b.level == 1 && !b.tx));
+    lab.run_until(5.0, |_| false);
+    assert!(f[1].peek().bitrate.is_none() && f[1].peek().sn.is_some());
+}
+
 #[test]
 fn unanswered_call_reports_unable_to_connect() {
     let mut lab = Lab::new(2);

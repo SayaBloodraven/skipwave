@@ -170,7 +170,7 @@ function status(s) {
   $("sn").textContent = s.sn === null ? "-" : s.sn.toFixed(1);
   $("afc").textContent = s.afc === null ? "-" : (s.afc > 0 ? "+" : "") + s.afc.toFixed(1);
   afcGauge(s.afc);
-  speedGauge(s.bw, linked && s.level != null ? s.level : null, linked ? s.bitrate : null);
+  speedGauge(s.bw, s.bitrate ? s.bitrate.level : linked ? s.level : null, s.bitrate);
   $("tries").textContent = `${s.attempts} / ${s.retries}`;
   $("buffer").textContent = s.buffer;
   $("modulation").textContent = linked && s.modulation ? s.modulation : "-";

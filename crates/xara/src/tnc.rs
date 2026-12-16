@@ -25,6 +25,8 @@ const ALIVE_EVERY: Time = 60 * SECOND;
 /// How long the channel counts as busy after the built-in monitor last heard a frame of
 /// another station's link: longer than a link's quiet turns (IDLE exchanges 10-13 s apart).
 const LINK_HOLD: Time = 15 * SECOND;
+/// How long the status shows the speed of a broadcast after it began, outside a link.
+const SPEED_HOLD: Time = 15 * SECOND;
 const HOST_INPUTS_PER_CALL: usize = 32;
 const KISS_FRAMES_PER_CALL: usize = 16;
 /// How much of a broadcast the host asked for is written to the log.
@@ -61,6 +63,8 @@ pub struct Tnc<M: Modem> {
     /// does not beacon or call into its gaps (VarAC beaconed into CT2GXK's link on 14.105,
     /// 2026-12-01, 2 ms after one of its frames).
     link_heard_until: Time,
+    /// When the speed in the status was set.
+    speed_at: std::cell::Cell<Time>,
     /// The port VarAC looks for VARA's monitor on (8350), served by this modem instead: what
     /// a VARA monitor tells VarAC (BUSY, a BITRATE RX for every VARA frame heard from any
     /// station, IAMALIVE), from this modem's own receiver and built-in monitor. VarAC sends
@@ -91,6 +95,7 @@ impl<M: Modem> Tnc<M> {
             saved_retries: 0,
             busy: false,
             link_heard_until: Time::MIN,
+            speed_at: Default::default(),
             watcher: None,
             watcher_bw: None,
             telemetry: None,
@@ -333,8 +338,12 @@ impl<M: Modem> Tnc<M> {
         let tune_left = self.tune.map_or(0.0, |(_, u)| secs(u.saturating_sub(now)));
         let cfg = self.station.config();
         let (retries, buffered) = (cfg.host().retries, self.station.buffered());
+        let settled = self.station.idle() && now > self.speed_at.get() + SPEED_HOLD;
         t.audio(input);
         t.update(|s| {
+            if settled {
+                (s.bitrate, s.modulation) = (None, None);
+            }
             s.now = now;
             s.rx.feed(input);
             s.tx.feed(output);
@@ -447,7 +456,10 @@ impl<M: Modem> Tnc<M> {
         let Some(t) = &self.telemetry else { return };
         match r {
             Response::Sn(sn) => t.update(|s| s.sn = Some(sn)),
-            Response::Bitrate { level, bps, tx } => t.update(|s| s.bitrate = Some(Bitrate { level, bps, tx })),
+            Response::Bitrate { level, bps, tx } => {
+                self.speed_at.set(self.station.now());
+                t.update(|s| s.bitrate = Some(Bitrate { level, bps, tx }));
+            }
             Response::Disconnected => t.update(|s| (s.sn, s.bitrate, s.modulation) = (None, None, None)),
             _ => {}
         }
