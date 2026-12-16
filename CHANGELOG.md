@@ -11,6 +11,8 @@
 - the speed gauge shows the level of the last frame together with its
   bitrate. Between links it stayed at level 1 whatever came in. It goes back
   to rest 15 s after the last broadcast
+- the AFC reading between links is how far off frequency the last broadcast
+  was. It followed the link's receiver alone, which reads no broadcasts
 
 ## Skipwave 1.4.13
 

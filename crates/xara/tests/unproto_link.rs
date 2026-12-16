@@ -407,3 +407,48 @@ fn a_broadcast_does_not_hold_up_a_caller() {
     }
     assert!(taken > 0, "no announcement was heard during a handshake, so nothing was tested");
 }
+
+/// `x`, `hz` higher in pitch: single sideband mixing, good between 1 and 2 kHz.
+fn shifted(x: &[f64], hz: f64) -> Vec<f64> {
+    use std::f64::consts::PI;
+    const N: usize = 100;
+    let at = |i: usize, k: usize| i.checked_sub(k).and_then(|i| x.get(i)).copied().unwrap_or(0.0);
+    (0..x.len())
+        .map(|i| {
+            let q: f64 = (1..=N)
+                .step_by(2)
+                .map(|m| {
+                    let w = 2.0 / (PI * m as f64) * (0.5 + 0.5 * (PI * m as f64 / (N + 1) as f64).cos());
+                    w * (at(i, N + m) - at(i, N - m))
+                })
+                .sum();
+            let (s, c) = (2.0 * PI * hz * i as f64 / 48_000.0).sin_cos();
+            at(i, N) * c - q * s
+        })
+        .collect()
+}
+
+/// Between links the AFC reading is how far off frequency the last broadcast was.
+#[test]
+fn the_offset_of_each_broadcast_is_shown() {
+    let (head, data) = broadcast_audio(b"20KEM63EHW4JBB      ");
+    let whole: Vec<f64> = head.iter().chain(&data).map(|v| 0.1 * v).collect();
+    let mut st = Station::new(Config::new(Bandwidth::Hz500, "N1CALL"), Options::default());
+    st.set_kiss_rx(true);
+    assert_eq!(st.link().afc_hz, None);
+    let mut rng = air::Rng(4);
+    let mut out = vec![0.0; BLOCK];
+    for hz in [12.0, -9.0, 0.0, 20.0] {
+        let x = [vec![0.0; 96_000], shifted(&whole, hz), vec![0.0; 96_000]].concat();
+        let x: Vec<f64> = x.iter().map(|v| v + 0.005 * rng.gauss()).collect();
+        let mut got = 0;
+        for c in x.chunks_exact(BLOCK) {
+            st.process(c, &mut out);
+            while let Some(r) = st.pop() {
+                got += usize::from(matches!(r, Report::Kiss(..)));
+            }
+        }
+        let afc = st.link().afc_hz.expect("no offset");
+        assert!(got == 1 && (afc - hz).abs() < 1.5, "{hz} Hz off: {got} read, shown as {afc}");
+    }
+}

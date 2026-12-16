@@ -89,8 +89,10 @@ fn the_speed_of_a_broadcast_settles() {
     assert_eq!(f[1].peek().link.state, "Listen");
     lab.run_until(12.0, |_| false);
     assert!(f[1].peek().bitrate.is_some_and(|b| b.level == 1 && !b.tx));
+    assert!(f[1].peek().link.afc_hz.is_some_and(|f| f.abs() < 1.0));
     lab.run_until(5.0, |_| false);
     assert!(f[1].peek().bitrate.is_none() && f[1].peek().sn.is_some());
+    assert_eq!(f[1].peek().link.afc_hz, None);
 }
 
 #[test]

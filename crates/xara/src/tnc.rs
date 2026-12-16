@@ -25,7 +25,7 @@ const ALIVE_EVERY: Time = 60 * SECOND;
 /// How long the channel counts as busy after the built-in monitor last heard a frame of
 /// another station's link: longer than a link's quiet turns (IDLE exchanges 10-13 s apart).
 const LINK_HOLD: Time = 15 * SECOND;
-/// How long the status shows the speed of a broadcast after it began, outside a link.
+/// How long the status shows a broadcast's speed and offset after it began, outside a link.
 const SPEED_HOLD: Time = 15 * SECOND;
 const HOST_INPUTS_PER_CALL: usize = 32;
 const KISS_FRAMES_PER_CALL: usize = 16;
@@ -332,13 +332,16 @@ impl<M: Modem> Tnc<M> {
 
     fn publish(&self, input: &[f64], output: &[f64]) {
         let Some(t) = &self.telemetry else { return };
-        let link = self.station.link();
+        let mut link = self.station.link();
         let (now, ptt, busy) = (self.station.now(), self.keyed && !self.forced_off, self.busy);
         let (tuning, drive_db) = (self.station.tuning(), self.station.options().drive_db);
         let tune_left = self.tune.map_or(0.0, |(_, u)| secs(u.saturating_sub(now)));
         let cfg = self.station.config();
         let (retries, buffered) = (cfg.host().retries, self.station.buffered());
         let settled = self.station.idle() && now > self.speed_at.get() + SPEED_HOLD;
+        if settled {
+            link.afc_hz = None;
+        }
         t.audio(input);
         t.update(|s| {
             if settled {

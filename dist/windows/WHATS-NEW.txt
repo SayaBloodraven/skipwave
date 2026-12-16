@@ -8,9 +8,9 @@ exactly as they use VARA.
   very weak call, or noise that looks like one, used to stop it
   reading beacons and messages for half a minute.
 
-- The speed gauge moves with each beacon or message you hear, and
-  drops back when the band goes quiet. It used to sit at level 1
-  between connections.
+- The speed and AFC gauges move with each beacon or message you hear,
+  and drop back when the band goes quiet. They used to move only
+  during a connection.
 
 In 1.4.13
 ---------

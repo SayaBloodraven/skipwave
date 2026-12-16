@@ -39,6 +39,8 @@ struct Unproto {
     marker: u8,
     reply: ReplyFormat,
     reply_fmt: Fmt,
+    /// How far off frequency the last broadcast was.
+    afc_hz: Option<f64>,
 }
 
 impl Unproto {
@@ -67,6 +69,7 @@ impl Unproto {
             marker: 0,
             reply: ReplyFormat::default(),
             reply_fmt: Fmt::F0,
+            afc_hz: None,
         }
     }
 }
@@ -140,8 +143,11 @@ impl Station {
 
     fn poll_unproto(&mut self) {
         let listening = self.hears_broadcasts();
-        if !listening && self.un.bc.receiving() {
-            self.un.bc.stop_rx();
+        if !listening {
+            self.un.afc_hz = None;
+            if self.un.bc.receiving() {
+                self.un.bc.stop_rx();
+            }
         }
         let mut codes = Vec::new();
         if listening && self.un.bc.kiss_rx {
@@ -221,6 +227,9 @@ impl Station {
                 if self.hears_broadcasts() && self.c.tx.is_empty() {
                     let t_end = c.t_end48();
                     let took = self.un.bc.on_ctrl(d.code, t_end);
+                    if took {
+                        self.un.afc_hz = Some(c.afc_hz);
+                    }
                     self.c.reports.push_back(Report::Trace(format!(
                         "rx c{} f{} hits {} unproto{}",
                         d.code,
@@ -232,6 +241,10 @@ impl Station {
                 }
             }
             Event::Tx(t) => {
+                let rx = if slot == 0 { &self.un.rx } else { &self.un.more[slot - 1] };
+                if t.ok().contains(&true) {
+                    self.un.afc_hz = Some(rx.afc_hz);
+                }
                 for f in t.frames.iter().filter(|f| f.frame.ok && !f.missing) {
                     let sn = f.frame.snr_avg_db.unwrap_or(f.frame.snr_db);
                     self.un.bc.on_frame(slot, t.record, &f.frame.bytes, sn, f.t_end48());
@@ -505,7 +518,7 @@ impl Modem for Station {
             bw: s.bandwidth().hz().to_string(),
             passband: s.bandwidth().passband(),
             attempts: s.attempts(),
-            afc_hz: Some(self.rx.afc_hz),
+            afc_hz: if s.state() == State::Listen { self.un.afc_hz } else { Some(self.rx.afc_hz) },
         }
     }
 
