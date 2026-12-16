@@ -1,5 +1,17 @@
 # Changelog
 
+## Skipwave 1.4.14
+
+- broadcasts are read while a caller is awaited. A connect request is
+  answered, then the station waits 30 s for the caller's first frame, and
+  read nothing else meanwhile. Requests at the edge of hearing are sometimes
+  noise: on 2026-12-16 one at -15 dB cost the beacons of KJ7RDY and W6DAS,
+  which VARA read. Replayed from the recording, both are now read. A caller
+  still comes first: the link comes up at the same moment as before
+- the speed gauge shows the level of the last frame together with its
+  bitrate. Between links it stayed at level 1 whatever came in. It goes back
+  to rest 15 s after the last broadcast
+
 ## Skipwave 1.4.13
 
 - a burst of another station's signal on top of a faster link frame (PSK and
