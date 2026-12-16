@@ -37,8 +37,14 @@ fn log_panics() {
             // (try_lock: the panic may have come from a thread writing the log)
             if let Ok(mut f) = FILE.try_lock() {
                 if let Some(f) = f.as_mut() {
-                    let _ = f.write_all(format!("{} {what}
-", stamp(SystemTime::now())).as_bytes());
+                    let _ = f.write_all(
+                        format!(
+                            "{} {what}
+",
+                            stamp(SystemTime::now())
+                        )
+                        .as_bytes(),
+                    );
                 }
             }
             prev(info);

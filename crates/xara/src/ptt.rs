@@ -327,11 +327,7 @@ pub struct PttTiming {
 
 impl Default for PttTiming {
     fn default() -> Self {
-        Self {
-            tail: Duration::from_millis(100),
-            max_on: Duration::from_secs(30),
-            stall: Duration::from_millis(500),
-        }
+        Self { tail: Duration::from_millis(100), max_on: Duration::from_secs(30), stall: Duration::from_millis(500) }
     }
 }
 

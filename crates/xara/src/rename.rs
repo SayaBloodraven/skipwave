@@ -123,8 +123,11 @@ mod tests {
         std::fs::create_dir_all(config.join("xara")).unwrap();
         std::fs::create_dir_all(state.join("xara").join("app").join("logs")).unwrap();
         let old_state = state.join("xara");
-        std::fs::write(config.join("xara").join("xara.conf"), format!("call = N0CALL\nstate-dir = {}\n", old_state.display()))
-            .unwrap();
+        std::fs::write(
+            config.join("xara").join("xara.conf"),
+            format!("call = N0CALL\nstate-dir = {}\n", old_state.display()),
+        )
+        .unwrap();
         std::fs::write(config.join("xara").join("app.json"), "{}").unwrap();
         std::fs::write(state.join("xara").join("ui-token"), "abc").unwrap();
         std::fs::write(state.join("xara").join("app").join("logs").join("xara.log"), "log").unwrap();

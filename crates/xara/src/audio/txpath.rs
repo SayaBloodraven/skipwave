@@ -246,8 +246,8 @@ fn report(e: Event) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::audio::ratematch::Queue;
     use crate::audio::BLOCK;
+    use crate::audio::ratematch::Queue;
 
     #[test]
     fn the_budget_adds_every_term_once() {
@@ -262,15 +262,8 @@ mod tests {
         };
         assert_eq!(b.total(), 654_309);
         assert_eq!(Budget { queue: None, ..b }.total(), 650_309);
-        let b = Budget {
-            capture: 480,
-            backlog: 240,
-            keying: 2880,
-            queue: Some(1920),
-            interp: 8,
-            out: 144,
-            external: 0,
-        };
+        let b =
+            Budget { capture: 480, backlog: 240, keying: 2880, queue: Some(1920), interp: 8, out: 144, external: 0 };
         assert_eq!(
             b.to_string(),
             "TX path 118 ms = capture 10 + backlog 5 + keying 60 + queue 40 + interp 0.2 + device 3"
@@ -349,7 +342,7 @@ mod tests {
             Budget {
                 capture: 0,
                 backlog: 0,
-                    keying: 0,
+                keying: 0,
                 queue: Some(1920),
                 interp: Interp::DELAY,
                 out: 144,

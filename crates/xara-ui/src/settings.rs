@@ -65,7 +65,8 @@ impl Settings {
     }
 
     pub fn save(&self, changes: &Pairs) -> Result<Pairs, String> {
-        let dir = self.dir.as_ref().ok_or("no state directory: start skipwave with --state-dir or as a systemd service")?;
+        let dir =
+            self.dir.as_ref().ok_or("no state directory: start skipwave with --state-dir or as a systemd service")?;
         let mut saved = self.saved.lock().unwrap_or_else(|e| e.into_inner());
         let next = merge(&saved, changes);
         (self.validate)(&next)?;

@@ -340,7 +340,8 @@ fn accept(l: TcpListener, joins: Sender<Msg>, ctx: Arc<Ctx>) {
 fn hub(mut src: impl Source, mut controls: Option<Box<dyn Controls>>, info: Info, msgs: Receiver<Msg>) {
     let mut clients: Vec<Client> = Vec::new();
     let mut history: VecDeque<String> = VecDeque::new();
-    let mut audio = Audio { wf: Waterfall::new(info.span_hz), noise: Noise::default(), wanted: false, rows: Vec::new() };
+    let mut audio =
+        Audio { wf: Waterfall::new(info.span_hz), noise: Noise::default(), wanted: false, rows: Vec::new() };
     let mut next = Instant::now() + TICK;
     let mut ticks = 0u32;
     loop {

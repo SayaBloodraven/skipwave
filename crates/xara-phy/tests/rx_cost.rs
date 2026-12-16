@@ -38,7 +38,11 @@ fn receiver_cpu() {
         println!("{:>5} Hz  modem with no link: {:5.1}% of one core", bw.hz(), 100.0 * t / 60.0);
         let mut rx = Receiver::new(bw, &levels, 1, None);
         let (_, t) = feed(&mut rx, &noise);
-        println!("{:>5} Hz  idle: {:5.1}% of one core (every level watched, as the monitor does)", bw.hz(), 100.0 * t / 60.0);
+        println!(
+            "{:>5} Hz  idle: {:5.1}% of one core (every level watched, as the monitor does)",
+            bw.hz(),
+            100.0 * t / 60.0
+        );
         // Busy: each level's frame back to back, a second of quiet between, at a modest S/N
         let m = Modulator::new(bw);
         let mut x = Vec::new();

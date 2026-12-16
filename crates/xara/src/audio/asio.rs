@@ -232,7 +232,11 @@ impl AsioIo {
         let out_fmt = driver.output_data_type().map_err(on("playback", name))?;
         let fmt = match (Format::of(&in_fmt), Format::of(&out_fmt)) {
             (Some(i), Some(o)) => (i, o),
-            _ => return Err(io::Error::other(format!("asio {name:?}: unsupported sample format {in_fmt:?}/{out_fmt:?}"))),
+            _ => {
+                return Err(io::Error::other(format!(
+                    "asio {name:?}: unsupported sample format {in_fmt:?}/{out_fmt:?}"
+                )));
+            }
         };
         let streams = driver.prepare_input_stream(None, 1, None).map_err(on("capture", name))?;
         let streams = match tx {

@@ -269,11 +269,8 @@ fn wait_until(done: impl Fn() -> bool) {
     }
 }
 
-const T: PttTiming = PttTiming {
-    tail: Duration::from_millis(80),
-    max_on: Duration::from_secs(5),
-    stall: Duration::from_millis(300),
-};
+const T: PttTiming =
+    PttTiming { tail: Duration::from_millis(80), max_on: Duration::from_secs(5), stall: Duration::from_millis(300) };
 
 #[test]
 fn ptt_keys_and_holds_the_tail() {
@@ -600,7 +597,9 @@ fn monitor(args: &[&str]) -> (i32, String, String) {
 
 #[test]
 fn help_and_version_exit_cleanly() {
-    for (bin, name) in [(env!("CARGO_BIN_EXE_skipwave"), "skipwave"), (env!("CARGO_BIN_EXE_skipwave-monitor"), "skipwave-monitor")] {
+    for (bin, name) in
+        [(env!("CARGO_BIN_EXE_skipwave"), "skipwave"), (env!("CARGO_BIN_EXE_skipwave-monitor"), "skipwave-monitor")]
+    {
         let (c, out, _) = run(bin, &["--help"]);
         assert_eq!(c, 0);
         assert!(out.starts_with(&format!("usage: {name} ")));

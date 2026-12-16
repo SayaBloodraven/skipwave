@@ -357,7 +357,8 @@ impl LiveMonitor {
             }
             let (tx, rx) = sync_channel(QUEUE);
             let (m, o) = (Monitor::new(bw, &self.opts), self.out.clone());
-            let w = thread::Builder::new().name(format!("monitor-{}", bw.hz())).spawn(move || decode(m, &rx, &o, t0))?;
+            let w =
+                thread::Builder::new().name(format!("monitor-{}", bw.hz())).spawn(move || decode(m, &rx, &o, t0))?;
             self.feeds.push((bw, tx));
             self.workers.push((bw, w));
         }

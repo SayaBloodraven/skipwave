@@ -537,8 +537,7 @@ fn run(
     stop: &Arc<AtomicBool>,
     rec: Option<&mut Recorder>,
 ) -> std::io::Result<Outcome> {
-    let tx = TxPath::new(tx_buffer(a), io.path()?)
-        .with_external(audio::samples(a.audio_latency));
+    let tx = TxPath::new(tx_buffer(a), io.path()?).with_external(audio::samples(a.audio_latency));
     let b = tx.budget();
     say!("audio: {b}");
     let opts = Options { drive_db: a.drive_db, tx_latency: b.total(), rx_lag: b.lag(), ptt_tail: tail_samples(a) };
@@ -599,7 +598,11 @@ fn serve<M: Modem>(
     }
     if let Some(p) = a.vara_monitor_port {
         let w = Host::bind(&a.addr, p)?;
-        say!("VarAC's monitor port {} (data {}): answered by this modem, no second VARA needed", w.cmd_addr, w.data_addr);
+        say!(
+            "VarAC's monitor port {} (data {}): answered by this modem, no second VARA needed",
+            w.cmd_addr,
+            w.data_addr
+        );
         tnc.set_watcher(w);
     }
     tnc.set_echo(!a.quiet);
@@ -638,7 +641,8 @@ fn serve<M: Modem>(
             let mut calls = vec![a.call.clone()];
             calls.extend(a.monitor_calls.iter().cloned());
             let opts = MonitorOpts { calls, ..MonitorOpts::default() };
-            let known = crate::monitor::known::default_path().map_or_else(Default::default, crate::monitor::known::Known::load);
+            let known =
+                crate::monitor::known::default_path().map_or_else(Default::default, crate::monitor::known::Known::load);
             if !known.is_empty() {
                 info!("monitor: {} stations known from earlier sessions", known.len());
             }
@@ -978,7 +982,9 @@ fn session(
         say!("{e}");
     }
     if a.old_lead {
-        say!("warning: ptt-lead-ms is no longer used and was ignored: Skipwave keys and starts the audio together, as VARA does");
+        say!(
+            "warning: ptt-lead-ms is no longer used and was ignored: Skipwave keys and starts the audio together, as VARA does"
+        );
     }
     // An app stops the modem itself; the command stops on Ctrl-C and friends.
     let signaled = match embedded {

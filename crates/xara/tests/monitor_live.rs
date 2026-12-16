@@ -229,8 +229,7 @@ fn a_beacon_without_its_announcement_is_a_broadcast() {
     let tx = Modulator::new(kiss::BW).transmission(level, &[&frame], &mut |n| n / 2);
     let mut rng = air::Rng(4);
     let quiet = vec![0.0; 48_000 * 15];
-    let x: Vec<f64> =
-        quiet.iter().chain(&tx).chain(&quiet).map(|v| 0.1 * v + 0.01 * rng.gauss()).collect();
+    let x: Vec<f64> = quiet.iter().chain(&tx).chain(&quiet).map(|v| 0.1 * v + 0.01 * rng.gauss()).collect();
     for bw in [Bandwidth::Hz500, Bandwidth::Hz2300] {
         let mut mon = Monitor::new(bw, &MonitorOpts::default());
         x.chunks(BLOCK).for_each(|c| mon.feed(c));

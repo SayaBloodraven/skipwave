@@ -398,9 +398,9 @@ fn tune_while_calling_only_sets_the_drive() {
 /// frames); the link's end releases it.
 #[test]
 fn another_stations_link_holds_busy_until_it_ends() {
+    use xara::monitor::Line;
     use xara::monitor::live::{Drained, Heard1};
     use xara::monitor::record::Record;
-    use xara::monitor::Line;
     let mut lab = Lab::new(1);
     let c = lab.attach(0);
     lab.settle();
@@ -413,7 +413,13 @@ fn another_stations_link_holds_busy_until_it_ends() {
     // Quiet for ten seconds, as between a link's turns: still busy.
     lab.run_until(10.0, |_| false);
     assert_eq!(c.since(n), ["BUSY ON"], "still busy between the link's turns");
-    let end = Record::LinkEnd { caller: "CT2GXK".into(), answerer: "#95844D".into(), why: "QRT".into(), secs: 644.0, bytes: [21, 8, 0] };
+    let end = Record::LinkEnd {
+        caller: "CT2GXK".into(),
+        answerer: "#95844D".into(),
+        why: "QRT".into(),
+        secs: 644.0,
+        bytes: [21, 8, 0],
+    };
     lab.tnc[0].monitor(Drained { lines: vec![line(end)], ..Drained::default() });
     lab.settle();
     assert_eq!(c.since(n), ["BUSY ON", "BUSY OFF"], "the link's end frees the channel");
