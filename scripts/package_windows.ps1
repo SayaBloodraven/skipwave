@@ -34,9 +34,16 @@ $asio = [bool]$llvm
 if (-not $asio) { Write-Warning "LLVM is not installed: building without ASIO" }
 
 Push-Location $root
-$saved = $env:RUSTFLAGS, $env:LIBCLANG_PATH
+$saved = $env:CARGO_ENCODED_RUSTFLAGS, $env:LIBCLANG_PATH
+# The programs name the source files they were built from, in panic messages: without the
+# folders of whoever built them, which hold their Windows user name.
+$cargoHome = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $env:USERPROFILE '.cargo' }
+$flags = @('-C', 'target-feature=+crt-static',
+    "--remap-path-prefix=$env:USERPROFILE=home",
+    "--remap-path-prefix=$cargoHome=cargo",
+    "--remap-path-prefix=$root=skipwave")
 try {
-    $env:RUSTFLAGS = '-C target-feature=+crt-static'
+    $env:CARGO_ENCODED_RUSTFLAGS = $flags -join [char]0x1f
     if ($asio) { $env:LIBCLANG_PATH = $llvm }
     $modemFeatures = if ($asio) { @('--features', 'xara/asio') } else { @() }
     $appFeatures = if ($asio) { @('--features', 'asio') } else { @() }
@@ -46,7 +53,7 @@ try {
     cargo build --release --locked --manifest-path app\Cargo.toml --target-dir target\package-app @appFeatures
     if ($LASTEXITCODE -ne 0) { throw "cargo build of the app failed" }
 } finally {
-    $env:RUSTFLAGS, $env:LIBCLANG_PATH = $saved
+    $env:CARGO_ENCODED_RUSTFLAGS, $env:LIBCLANG_PATH = $saved
     Pop-Location
 }
 
