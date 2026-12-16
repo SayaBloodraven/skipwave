@@ -2,7 +2,7 @@
 
 the standard build command is this:
 
-    cargo install --locked --git XXXX-1 xara
+    cargo install --locked --git https://github.com/SayaBloodraven/skipwave xara
 
 the rest of the doc covers platform-specific deps and setup quirks.
 

@@ -60,7 +60,7 @@ install deps (debian/ubuntu):
 then install from here (`skipwave`, `skipwave-monitor` and `skipwave-keygen`;
 the crate is still called `xara`):
 
-    cargo install --locked --git XXXX-1 xara
+    cargo install --locked --git https://github.com/SayaBloodraven/skipwave xara
 
 alternatively for a local setup you can do:
 
@@ -82,7 +82,7 @@ container on x86_64:
     # TARGET=armv7-unknown-linux-gnueabihf
 
     apt-get update && apt-get install -y --no-install-recommends ca-certificates git
-    git clone -b vVERSION XXXX-1 skipwave && cd skipwave
+    git clone -b vVERSION https://github.com/SayaBloodraven/skipwave skipwave && cd skipwave
     scripts/release_deps.sh $TARGET
     . ~/.cargo/env
     scripts/release_bins.sh $TARGET
