@@ -1,5 +1,16 @@
 # Changelog
 
+## Skipwave 1.4.13
+
+- a burst of another station's signal on top of a faster link frame (PSK and
+  OFDM, level 4 and up at 500 Hz) loses fewer of them. A frame that fails to
+  decode, and has a stretch of 0.3 s or more standing 4 dB above the rest, is
+  decoded once more with its strong parts all but left out. A frame that
+  decodes the first time is untouched, so fading costs nothing. Over 20 hours
+  recorded off the air on 40 and 20 m it read 7 link frames more than 1.4.12
+  (388 against 381), lost none, and read the same broadcasts. The second look
+  takes under 4 ms
+
 ## Skipwave 1.4.12
 
 - announcements of broadcasts right at the edge of hearing are found more

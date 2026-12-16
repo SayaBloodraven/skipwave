@@ -1,8 +1,27 @@
-What's new in Skipwave 1.4.11
+What's new in Skipwave 1.4.13
 =============================
 
 Skipwave is a free modem that VarAC, Winlink Express and Pat use
 exactly as they use VARA.
+
+- Connections cope better with other stations' signals. When someone
+  else's signal lands on part of a fast frame and the frame can't be
+  read, Skipwave now sets the loud part aside and tries once more
+  before asking for a repeat.
+
+In 1.4.12
+---------
+
+- Beacons right at the edge of hearing are searched for more finely.
+
+- In a connection, another station's signal just before your
+  partner's no longer hides your partner's.
+
+- AFC and speed gauges next to the needle meter. Untick them to get
+  the plain figures back.
+
+In 1.4.11
+---------
 
 - Beacons and messages survive a short burst from another station.
   When someone else's signal landed on top of part of a message, much
