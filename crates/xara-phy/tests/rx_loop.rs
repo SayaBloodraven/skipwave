@@ -520,3 +520,50 @@ fn a_short_burst_from_another_station_does_not_sink_a_frame() {
     // timing off, so a few may.
     assert!(fails.len() <= 2, "{fails:?}");
 }
+
+#[test]
+fn a_short_burst_from_another_station_does_not_sink_a_psk_or_ofdm_frame() {
+    // The same on the PSK and OFDM levels, which are read again without the burst when the
+    // first read fails. Levels 500/9, 500/11 and up and 2300/12 and up have too little
+    // redundancy to lose that much of a frame, so they are not here.
+    let mut fails = Vec::new();
+    for (bw, records) in [(Bandwidth::Hz500, 4..=8), (Bandwidth::Hz2300, 5..=11)] {
+        let m = Modulator::new(bw);
+        for rec in records.map(|n| Record::new(n).unwrap()) {
+            let mut rng = Rng::new(43);
+            for trial in 0..2 {
+                let n = bw.level(rec).frame_bytes() as usize;
+                let want = random_frame(&mut rng, n);
+                let other = random_frame(&mut rng, n);
+                let a = normalise(&m.transmission(rec, &[&want], &mut |k| rng.below(k)));
+                let b = normalise(&m.transmission(rec, &[&other], &mut |k| rng.below(k)));
+                let a0 = 48000usize;
+                let mut x = vec![0.0; a0 + a.len() + 48000];
+                for (i, v) in a.iter().enumerate() {
+                    x[a0 + i] += v;
+                }
+                let b0 = a0 + a.len() * 3 / 4 - 18000;
+                for (i, v) in b[24000..24000 + 36000].iter().enumerate() {
+                    x[b0 + i] += v * 10f64.powf(15.0 / 20.0);
+                }
+                // 6 dB above what the level needs; the frame is 0.12 strong (normalise).
+                let snr = f64::from(bw.level(rec).snr_thr_db) + 6.0;
+                let sigma = 0.12 * (10f64.powf(-snr / 10.0) * 24000.0 / 2500.0).sqrt();
+                for v in &mut x {
+                    *v += sigma * rng.gauss();
+                }
+                let mut rx = Receiver::new(bw, &[], 1, None);
+                rx.confirm_end = false;
+                let head = a0 - 4800;
+                let mut ev = run(&mut rx, &x[..head]);
+                rx.expect_from(&[rec], Some(1), head as i64);
+                ev.extend(run(&mut rx, &x[head..]));
+                if decoded(&ev) != [want.clone()] {
+                    fails.push((bw, rec, trial));
+                }
+            }
+        }
+    }
+    // Without the second read all 24 fail.
+    assert!(fails.len() <= 2, "{fails:?}");
+}

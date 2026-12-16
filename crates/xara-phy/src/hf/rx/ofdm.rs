@@ -4,7 +4,7 @@ use super::receiver::{Ctx, Decoded, Detection, Hint};
 use super::{DEC, FS3, rot, snr};
 use crate::constellation::constellation;
 use crate::decode::FrameDecoder;
-use crate::demap::soft_bits;
+use crate::demap::{burst_weights, soft_bits};
 use crate::dsp::{CHI_MIN, Hold, Track, argmax, peak_mid, thin, unit};
 use crate::eq;
 use crate::hf::level::{Bandwidth, Level, Record, Waveform};
@@ -165,6 +165,11 @@ pub(crate) struct OfdmEngine {
     scans: Vec<Scan>,
     search_next: Option<i64>,
     hold: Hold<f64>,
+}
+
+/// A strength for each cell, by carrier, then symbol.
+fn by_carrier(c: &[Vec<Complex64>], strength: impl Fn(&Complex64) -> f64) -> Vec<Vec<f64>> {
+    (0..c[0].len()).map(|b| c.iter().map(|row| strength(&row[b])).collect()).collect()
 }
 
 impl OfdmEngine {
@@ -355,6 +360,44 @@ impl OfdmEngine {
         self.markers.iter().map(|m| c[m.s - 3][m.b].conj() * c[m.s - 2][m.b]).collect()
     }
 
+    /// The soft bits of a PSK frame's differential symbols, and the data symbols themselves.
+    fn soft_diff(&self, d: &mut [Vec<Complex64>]) -> (Vec<f64>, Vec<Complex64>) {
+        let nvar = eq::dpsk_nvar(d, 0.0, self.markers.iter().map(|m| (m.s - 3, m.b)));
+        let cst = constellation(self.l.bps);
+        let mut llr = Vec::with_capacity(self.l.n() as usize);
+        let mut seen = Vec::new();
+        for bi in 0..self.nb {
+            let obs: Vec<Complex64> = (3..=self.spf).filter(|&s| !self.map[bi][s - 2]).map(|s| d[s - 3][bi]).collect();
+            soft_bits(&obs, cst, nvar, &mut llr);
+            seen.extend(obs);
+        }
+        (llr, seen)
+    }
+
+    /// The soft bits of a QAM frame's cells, each counting by its weight in `w` (by carrier,
+    /// then symbol) if there is one, and the equalised cells.
+    fn soft_qam(&self, c: &[Vec<Complex64>], w: Option<&[Vec<f64>]>) -> (Vec<f64>, eq::Eq) {
+        let mut e = eq::Eq::default();
+        for bi in 0..self.nb {
+            let b = (self.fb + bi) as u32;
+            let pilots = |s: &usize| qam_pilot(b, *s as u32);
+            let mut ps: Vec<usize> = (2..=self.spf).filter(pilots).collect();
+            if let Some(w) = w {
+                let clean: Vec<usize> = ps.iter().copied().filter(|&s| w[bi][s - 2] > 0.5).collect();
+                if !clean.is_empty() {
+                    ps = clean;
+                }
+            }
+            let hp: Vec<Complex64> = ps.iter().map(|&s| c[s - 2][bi]).collect();
+            for s in (2..=self.spf).filter(|&s| !qam_pilot(b, s as u32) && !self.map[bi][s - 2]) {
+                e.push_weighted(c[s - 2][bi], s as f64, &ps, &hp, w.map_or(1.0, |w| w[bi][s - 2]));
+            }
+        }
+        let mut llr = Vec::with_capacity(self.l.n() as usize);
+        e.llrs(constellation(self.l.bps), 1e-3, &mut llr);
+        (llr, e)
+    }
+
     pub fn decode(
         &self,
         buf: &Track<Complex64>,
@@ -388,45 +431,46 @@ impl OfdmEngine {
             }
         }
         let Fit { coh, df, mut c, s } = best;
-        let cst = constellation(self.l.bps);
-        let mut llr = Vec::with_capacity(self.l.n() as usize);
         let df_tot;
         let points;
+        let mut out;
         if !self.qam {
             let r = unit(s.conj());
             let mut d = eq::diff(&c, self.nsy, self.nb, r);
-            let nvar = eq::dpsk_nvar(&mut d, 0.0, self.markers.iter().map(|m| (m.s - 3, m.b)));
-            for bi in 0..self.nb {
-                let obs: Vec<Complex64> =
-                    (3..=self.spf).filter(|&s| !self.map[bi][s - 2]).map(|s| d[s - 3][bi]).collect();
-                soft_bits(&obs, cst, nvar, &mut llr);
-            }
-            let seen: Vec<Complex64> = (0..self.nb)
-                .flat_map(|bi| (3..=self.spf).filter(move |&s| !self.map[bi][s - 2]).map(move |s| (s, bi)))
-                .map(|(s, bi)| d[s - 3][bi])
-                .collect();
+            let (llr, seen) = self.soft_diff(&mut d);
             points = super::psk_points(&seen, self.l.bps);
             df_tot = df - r.arg() / w;
+            out = dec.decode(self.record, &llr);
+            if !out.ok {
+                if let Some(w) = burst_weights(&by_carrier(&d, |v| v.norm())) {
+                    for (r, row) in d.iter_mut().enumerate() {
+                        for (v, w) in row.iter_mut().zip(&w) {
+                            *v *= w[r];
+                        }
+                    }
+                    let again = dec.decode(self.record, &self.soft_diff(&mut d).0);
+                    if again.ok {
+                        out = again;
+                    }
+                }
+            }
         } else {
             let v: Complex64 = self.qam_pilots.iter().map(|p| c[p.s - 2][p.b].conj() * c[p.s - 2 + PP][p.b]).sum();
             let thd = v.arg() / PP as f64;
             eq::derotate(&mut c, thd);
             df_tot = df + thd / w;
-            let mut e = eq::Eq::default();
-            for bi in 0..self.nb {
-                let b = (self.fb + bi) as u32;
-                let ps: Vec<usize> = (2..=self.spf).filter(|&s| qam_pilot(b, s as u32)).collect();
-                let hp: Vec<Complex64> = ps.iter().map(|&s| c[s - 2][bi]).collect();
-                let ds: Vec<usize> =
-                    (2..=self.spf).filter(|&s| !qam_pilot(b, s as u32) && !self.map[bi][s - 2]).collect();
-                for &s in &ds {
-                    e.push(c[s - 2][bi], s as f64, &ps, &hp);
+            let (llr, e) = self.soft_qam(&c, None);
+            points = super::iq_points(e.points());
+            out = dec.decode(self.record, &llr);
+            if !out.ok {
+                if let Some(w) = burst_weights(&by_carrier(&c, |v| v.norm_sqr())) {
+                    let again = dec.decode(self.record, &self.soft_qam(&c, Some(&w)).0);
+                    if again.ok {
+                        out = again;
+                    }
                 }
             }
-            points = super::iq_points(e.points());
-            e.llrs(cst, 1e-3, &mut llr);
         }
-        let out = dec.decode(self.record, &llr);
         let raw = snr::phase_error_snr(&self.marker_products(&c), self.l, snr::OFDM_K_DB);
         Some(Decoded {
             record: self.record,

@@ -37,10 +37,14 @@ impl Eq {
     }
 
     pub fn push(&mut self, y: Complex64, x: f64, xs: &[usize], ys: &[Complex64]) {
+        self.push_weighted(y, x, xs, ys, 1.0);
+    }
+
+    pub fn push_weighted(&mut self, y: Complex64, x: f64, xs: &[usize], ys: &[Complex64], w: f64) {
         let h = interp(x, xs, ys);
         let z = y / h;
         self.zs.push(if z.re.is_finite() && z.im.is_finite() { z } else { Complex64::default() });
-        self.ws.push(h.norm_sqr());
+        self.ws.push(w * h.norm_sqr());
     }
 
     pub fn llrs(&self, cst: &[Complex64], floor: f64, llr: &mut Vec<f64>) -> f64 {

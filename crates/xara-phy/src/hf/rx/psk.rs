@@ -2,7 +2,7 @@ use super::receiver::{Ctx, Decoded, Detection, Hint};
 use super::{FS3, snr};
 use crate::constellation::constellation;
 use crate::decode::FrameDecoder;
-use crate::demap::soft_bits;
+use crate::demap::{burst_weights, soft_bits};
 use crate::dsp::{CHI_MIN, Hold, Track, argmax, thin, unit};
 use crate::eq::dpsk_nvar;
 use crate::hf::level::{Bandwidth, Level, Record, Waveform};
@@ -250,6 +250,21 @@ impl PskEngine {
         snr::phase_error_snr(&prods, self.l, snr::PSK_K_DB)
     }
 
+    /// The soft bits of the frame's differential symbols, and the data symbols themselves.
+    fn soft(&self, ds: &mut [Vec<Complex64>]) -> (Vec<f64>, Vec<Complex64>) {
+        let marks = self.carriers.iter().enumerate().flat_map(|(i, c)| c.pilots.iter().map(move |&s| (i, s - 1)));
+        let nvar = dpsk_nvar(ds, 0.0, marks);
+        let cst = constellation(self.l.bps);
+        let mut llr = Vec::with_capacity(self.l.n() as usize);
+        let mut seen = Vec::new();
+        for (c, d) in self.carriers.iter().zip(ds.iter()) {
+            let obs: Vec<Complex64> = c.data_all.iter().map(|&s| d[s - 1]).collect();
+            soft_bits(&obs, cst, nvar, &mut llr);
+            seen.extend(obs);
+        }
+        (llr, seen)
+    }
+
     pub fn decode(&self, buf: &Track<Complex64>, dec: &FrameDecoder, t0: i64, index: usize) -> Option<Decoded> {
         let refine = 3;
         let y0 = &self.carriers[0].filtered;
@@ -267,19 +282,22 @@ impl PskEngine {
         let df_tot = df - r.arg() * FS3 / (2.0 * PI * SPS as f64);
         let mut ds: Vec<Vec<Complex64>> =
             z.iter().map(|zc| zc.windows(2).map(|w| w[1] * w[0].conj() * r).collect()).collect();
-        let marks = self.carriers.iter().enumerate().flat_map(|(i, c)| c.pilots.iter().map(move |&s| (i, s - 1)));
-        let nvar = dpsk_nvar(&mut ds, 0.0, marks);
-        let cst = constellation(self.l.bps);
-        let mut llr = Vec::with_capacity(self.l.n() as usize);
-        let mut seen = Vec::new();
-        for (c, d) in self.carriers.iter().zip(&ds) {
-            let obs: Vec<Complex64> = c.data_all.iter().map(|&s| d[s - 1]).collect();
-            soft_bits(&obs, cst, nvar, &mut llr);
-            seen.extend(obs);
-        }
+        let (llr, seen) = self.soft(&mut ds);
         let points = super::psk_points(&seen, self.l.bps);
         let shape = if self.l.bps == 1 { super::Shape::Pair } else { super::Shape::Grid };
-        let out = dec.decode(self.record, &llr);
+        let mut out = dec.decode(self.record, &llr);
+        if !out.ok {
+            let strength: Vec<Vec<f64>> = ds.iter().map(|d| d.iter().map(|v| v.norm()).collect()).collect();
+            if let Some(w) = burst_weights(&strength) {
+                for (v, w) in ds.iter_mut().flatten().zip(w.iter().flatten()) {
+                    *v *= w;
+                }
+                let again = dec.decode(self.record, &self.soft(&mut ds).0);
+                if again.ok {
+                    out = again;
+                }
+            }
+        }
         let raw = self.raw_snr(&z);
         Some(Decoded {
             record: self.record,
