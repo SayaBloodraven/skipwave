@@ -292,3 +292,118 @@ fn an_announcement_while_another_is_awaited_is_read() {
         assert!(!traces.iter().any(|t| t.ends_with("ignored")), "{traces:?}");
     }
 }
+
+/// A broadcast, announcement and all, as another station sends it.
+fn broadcast_audio(data: &[u8]) -> (Vec<f64>, Vec<f64>) {
+    use xara_arq::kiss;
+    use xara_phy::hf::ctrl::{Fmt, frame_audio, leadin_grids};
+    use xara_phy::hf::frame::Control;
+    use xara_phy::hf::tx::Modulator;
+    let (level, fields) = kiss::fragments(&kiss::encode(Command::Generic, data).unwrap()).unwrap();
+    let frame = kiss::frame(&fields[0], level, Control::default(), 0x81);
+    let cb = kiss::unproto_codebook();
+    let head = frame_audio(&leadin_grids(), &cb, Fmt::F0, kiss::code_for_level(level), 0);
+    (head, Modulator::new(kiss::BW).transmission(level, &[&frame], &mut |n| n / 2))
+}
+
+/// What one station did in [`call_with_broadcast`].
+#[derive(Default)]
+struct Did {
+    kiss: Vec<(f64, Vec<u8>)>,
+    ptt_on: usize,
+    pending: Option<f64>,
+    cancelled: Option<f64>,
+    connected: Option<f64>,
+    traces: Vec<String>,
+}
+
+/// N0CALL calls N1CALL for 80 s, with `extra` on top of what N1CALL hears from `delay` s after
+/// it has answered. A caller that `gives_up` is not heard again once it has been answered.
+fn call_with_broadcast(extra: &[f64], delay: f64, gives_up: bool, reads: bool) -> Did {
+    let cfg = |call: &str, seed| Config { seed, ..Config::new(Bandwidth::Hz500, call) };
+    let mut a = Station::new(cfg("N0CALL", 3), Options::default());
+    let mut b = Station::new(cfg("N1CALL", 5), Options::default());
+    b.set_kiss_rx(reads);
+    let (mut to_a, mut to_b) = (vec![0.0; 2400], vec![0.0; 2400]);
+    let mut rng = air::Rng(7);
+    let mut did = Did::default();
+    let (mut t, mut out, mut started) = (0usize, vec![0.0; BLOCK], None);
+    assert!(a.connect("N0CALL", "N1CALL", &[]));
+    while t < 80 * 48_000 {
+        let mut hear =
+            |line: &mut Vec<f64>| -> Vec<f64> { line.drain(..BLOCK).map(|v| v + 0.003 * rng.gauss()).collect() };
+        let (ia, mut ib) = (hear(&mut to_a), hear(&mut to_b));
+        if let Some(s) = started.map(|s: usize| s + (delay * 48_000.0) as usize) {
+            for (k, v) in ib.iter_mut().enumerate() {
+                *v += (t + k).checked_sub(s).and_then(|i| extra.get(i)).copied().unwrap_or(0.0);
+            }
+        }
+        a.process(&ia, &mut out);
+        to_b.extend(out.iter().map(|v| if gives_up && started.is_some() { 0.0 } else { 0.3 * v }));
+        b.process(&ib, &mut out);
+        to_a.extend(out.iter().map(|v| 0.3 * v));
+        while a.pop().is_some() {}
+        t += BLOCK;
+        let now = t as f64 / 48_000.0;
+        while let Some(r) = b.pop() {
+            match r {
+                Report::Kiss(_, d) => did.kiss.push((now, d)),
+                Report::Ptt(true) => did.ptt_on += 1,
+                Report::Host(HostEvent::Pending) => {
+                    did.pending.get_or_insert(now);
+                }
+                Report::Host(HostEvent::CancelPending) => {
+                    did.cancelled.get_or_insert(now);
+                }
+                Report::Host(HostEvent::Connected { .. }) => {
+                    did.connected.get_or_insert(now);
+                }
+                Report::Trace(s) => did.traces.push(s),
+                Report::Ptt(false) if did.pending.is_some() => {
+                    started.get_or_insert(t);
+                }
+                _ => {}
+            }
+        }
+    }
+    did
+}
+
+/// A connect request that comes to nothing (noise taken for one, or a station that does not
+/// hear the answer) leaves the station waiting for 30 s. Broadcasts are read meanwhile: on
+/// 2026-12-16 two went by.
+#[test]
+fn broadcasts_are_read_while_a_caller_is_awaited() {
+    let beacon = b"20ADN06IHKJ7RDY     ".to_vec();
+    let (head, data) = broadcast_audio(&beacon);
+    let whole: Vec<f64> = head.iter().chain(&data).map(|v| 0.1 * v).collect();
+    let lone: Vec<f64> = head.iter().map(|_| 0.0).chain(data.iter().map(|v| 0.1 * v)).collect();
+    for extra in [whole, lone] {
+        let d = call_with_broadcast(&extra, 5.0, true, true);
+        let (on, off) = (d.pending.expect("not answered"), d.cancelled.expect("still waiting"));
+        assert!((28.0..33.0).contains(&(off - on)), "waited {on} to {off}");
+        assert_eq!(d.kiss.len(), 1, "{:?}", d.traces);
+        assert_eq!(d.kiss[0].1, beacon);
+        assert!(d.kiss[0].0 < off, "read at {} after {off}", d.kiss[0].0);
+        assert_eq!((d.ptt_on, d.connected), (1, None));
+    }
+}
+
+/// A real caller comes first: with a broadcast's announcement arriving at any point of the
+/// handshake, the link comes up exactly when it does with broadcasts off.
+#[test]
+fn a_broadcast_does_not_hold_up_a_caller() {
+    let (head, data) = broadcast_audio(b"20ADN06IHKJ7RDY     ");
+    let mut taken = 0;
+    for level in [0.02, 0.06] {
+        let extra: Vec<f64> = head.iter().chain(&data).map(|v| level * v).collect();
+        for delay in [0.0, 0.3, 0.6, 1.0, 1.5, 2.5, 4.0] {
+            let [off, on] = [false, true].map(|reads| call_with_broadcast(&extra, delay, false, reads));
+            assert_eq!(on.connected, off.connected, "level {level} delay {delay}: {:?}", on.traces);
+            assert!(on.connected.is_some(), "level {level} delay {delay}: {:?}", off.traces);
+            assert_eq!(on.ptt_on, off.ptt_on, "level {level} delay {delay}");
+            taken += on.traces.iter().filter(|t| t.ends_with("unproto")).count();
+        }
+    }
+    assert!(taken > 0, "no announcement was heard during a handshake, so nothing was tested");
+}

@@ -130,8 +130,19 @@ impl Station {
         self.drain();
     }
 
+    /// Whether other stations' broadcasts are read: while no link is up or being set up, and
+    /// while a connect request just answered has not been followed up. Requests at the edge of
+    /// hearing are sometimes noise, or come from a station that cannot hear the answer; on
+    /// 2026-12-16 two beacons VARA read went by in the 30 s spent waiting on one.
+    fn hears_broadcasts(&self) -> bool {
+        matches!(self.c.session.state(), State::Listen | State::Answering)
+    }
+
     fn poll_unproto(&mut self) {
-        let listening = self.c.session.state() == State::Listen;
+        let listening = self.hears_broadcasts();
+        if !listening && self.un.bc.receiving() {
+            self.un.bc.stop_rx();
+        }
         let mut codes = Vec::new();
         if listening && self.un.bc.kiss_rx {
             codes.extend(KISS);
@@ -207,7 +218,7 @@ impl Station {
         match ev {
             Event::Ctrl(c) => {
                 let d = &c.det;
-                if self.c.session.state() == State::Listen && self.c.tx.is_empty() {
+                if self.hears_broadcasts() && self.c.tx.is_empty() {
                     let t_end = c.t_end48();
                     let took = self.un.bc.on_ctrl(d.code, t_end);
                     self.c.reports.push_back(Report::Trace(format!(
@@ -217,7 +228,7 @@ impl Station {
                         d.hits,
                         if took { "" } else { " ignored" }
                     )));
-                    self.c.tx.hold(t_end + MIN_GAP);
+                    self.hold_for_broadcast(t_end);
                 }
             }
             Event::Tx(t) => {
@@ -225,12 +236,26 @@ impl Station {
                     let sn = f.frame.snr_avg_db.unwrap_or(f.frame.snr_db);
                     self.un.bc.on_frame(slot, t.record, &f.frame.bytes, sn, f.t_end48());
                 }
-                self.c.tx.hold(t.t_end48() + MIN_GAP);
+                self.hold_for_broadcast(t.t_end48());
             }
             Event::Frame(_) => {}
         }
         let now = self.c.now;
         self.drain_unproto(now);
+    }
+
+    /// Keeps the transmitter off until a broadcast is over, except from a caller waiting for
+    /// its answer.
+    fn hold_for_broadcast(&mut self, t_end: Time) {
+        if self.c.session.state() == State::Listen {
+            self.c.tx.hold(t_end + MIN_GAP);
+        }
+    }
+
+    /// Whether a broadcast being sent or read keeps a frame from the session. Once a caller has
+    /// been answered it never does.
+    fn broadcast_first(&self) -> bool {
+        self.c.session.state() == State::Listen && !self.un.bc.idle()
     }
 
     fn on_lone_event(&mut self, ev: Event) {
@@ -252,7 +277,7 @@ impl Station {
             Event::Ctrl(c) => {
                 let d = c.det;
                 self.un.reply_fmt = self.un.reply.update(d.snr_norm, d.hits, d.fmt).1;
-                if !self.un.bc.idle() {
+                if self.broadcast_first() {
                     return;
                 }
                 self.c.reports.push_back(Report::Trace(format!(
@@ -269,7 +294,7 @@ impl Station {
                     .on_ctrl(now, CtrlIn { code: d.code, fmt: d.fmt, hits: d.hits, snr_norm: d.snr_norm, t_end });
             }
             Event::Tx(t) => {
-                if !self.un.bc.idle() {
+                if self.broadcast_first() {
                     return;
                 }
                 let was = self.c.session.state();
@@ -533,6 +558,7 @@ impl Modem for Station {
             return false;
         }
         if self.c.session.state() == State::Answering && !self.c.tx.ptt() && self.c.tx.is_empty() {
+            self.un.bc.stop_rx();
             self.reset_session();
         }
         if self.c.session.state() != State::Listen || !self.un.bc.idle() {

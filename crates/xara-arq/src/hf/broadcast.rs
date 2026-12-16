@@ -255,6 +255,13 @@ impl Broadcast {
         }
     }
 
+    /// Gives up the announced broadcasts still being read: a link has the receiver now.
+    pub fn stop_rx(&mut self) {
+        for i in 0..RX_SLOTS {
+            self.end_rx(i);
+        }
+    }
+
     /// An announcement ending at `t_end`: taken, and the receiver it is given said with
     /// [`Event::Expect`], unless this station is sending or every receiver is busy.
     pub fn on_ctrl(&mut self, code: u32, t_end: Time) -> bool {
