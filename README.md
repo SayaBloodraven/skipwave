@@ -3,7 +3,41 @@
 Skipwave is a VARA-compatible modem for linux, freebsd, macOS and windows, based
 on XaraNext 1.3.0 by CowboyPilot, itself built on xara 0.1.3 by x0rro. tested
 against VARA HF 4.9.0 and FM 4.4.0. it adds support for the waveforms VARA HF
-4.9.1 and VARA FM 4.4.1 use from 2027 (tested on air), and named keyings of your own (see below).
+4.9.1 and VARA FM 4.4.1 use from 2027 (tested on air), and named keyings of your
+own (see below).
+
+**this is a test version.** it works day to day at N1AMD with VarAC and Winlink
+Express, but has been tried at few other stations. reports are what it needs most,
+good or bad.
+
+## windows and VarAC: start here
+
+1. get `skipwave-VERSION-setup.exe` from the
+   [releases](https://github.com/SayaBloodraven/skipwave/releases) and run it. the
+   programs are not code-signed, so Windows may say "Windows protected your PC":
+   click "More info", then "Run anyway". it installs to `C:\Skipwave`.
+2. close VARA, open Skipwave from the Start menu, and set your call sign, audio in
+   and out, and PTT on the Settings tab.
+3. in VarAC, set "VARA file path" to `C:\Skipwave\skipwave-app.exe`. VarAC then
+   starts and stops it as it does VARA.
+4. adjust the audio until the RX needle is in the green, and the TX drive until the
+   radio's ALC barely moves.
+
+the installed README and the
+[setup guide](dist/windows/Setup-Guide.pdf) have the details: PTT, SDR software,
+virtual audio, VarAC's monitor port and troubleshooting. VARA itself is not needed,
+and can stay installed beside it.
+
+**what has been tested:** HF at 500 and 2300 Hz on Windows 11. in a night on 40 m,
+2026-12-16, VARA HF 4.9.3 and Skipwave 1.4.11 on the same audio: VARA delivered 658
+broadcasts and Skipwave read 656 of them. links have been made with VARA stations on
+VarAC and with a Winlink gateway. the Linux, macOS and FreeBSD code comes from the
+projects below, and Skipwave's own changes have **not** been run on those systems.
+
+**reporting:** open an [issue](https://github.com/SayaBloodraven/skipwave/issues), or
+send a VMail to N1AMD on VarAC. say which version, who you connected to and when
+(UTC), and attach the log from `%LOCALAPPDATA%\skipwave\app\logs`. the log holds
+call signs and the text of your links, so look through it first.
 
 up to 1.3.1 this fork kept XaraNext's name, and its programs were `xara`,
 `xara-monitor` and `xara-keygen`. from 1.4 they are `skipwave`, `skipwave-monitor`,
