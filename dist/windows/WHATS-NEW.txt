@@ -140,5 +140,5 @@ In 1.4.0
 
 Full details: CHANGELOG.md in the source.
 Skipwave is by N1AMD, written with the help of Claude, an AI model
-made by Anthropic. It is based on xara by x0rro and the NR5P fork, and is
-compatible with VARA by EA5HVK; it is not made or endorsed by him.
+made by Anthropic. It is based on XaraNext by CowboyPilot, xara by x0rro
+and the NR5P fork, and is compatible with VARA by EA5HVK; it is not made or endorsed by him.

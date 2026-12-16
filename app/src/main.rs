@@ -977,8 +977,8 @@ impl App {
                 note(
                     ui,
                     "Skipwave is by N1AMD, written with the help of Claude, an AI model made by Anthropic. It is based on \
-                     xara by x0rro, with work from the NR5P fork. It is compatible with \
-                     VARA by EA5HVK, and not made or endorsed by him.",
+                     XaraNext by CowboyPilot and xara by x0rro, with work from the NR5P fork. It is \
+                     compatible with VARA by EA5HVK, and not made or endorsed by him.",
                 );
             });
         });

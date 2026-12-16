@@ -1,11 +1,9 @@
 name: Release
 
-# Runs when a v* tag is pushed. Can also be started by hand for a tag that
-# already exists (Actions > Release > Run workflow, or
+# Started by hand only, for a tag that already exists
+# (Actions > Release > Run workflow, or
 # `gh workflow run Release -f tag=v1.1.0`).
 on:
-  push:
-    tags: ['v*']
   workflow_dispatch:
     inputs:
       tag:
@@ -84,7 +82,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           ver=${TAG#v}
-          awk -v h="## XaraNext $ver" '$0 == h { on = 1; next } on && /^## / { exit } on' CHANGELOG.md > notes.md
+          awk -v h="## Skipwave $ver" '$0 == h { on = 1; next } on && /^## / { exit } on' CHANGELOG.md > notes.md
           test -s notes.md
           gh release create "$TAG" --draft --verify-tag \
-            --title "XaraNext $ver" --notes-file notes.md out/*
+            --title "Skipwave $ver" --notes-file notes.md out/*

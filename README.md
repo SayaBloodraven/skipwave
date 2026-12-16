@@ -1,12 +1,12 @@
 # Skipwave
 
 Skipwave is a VARA-compatible modem for linux, freebsd, macOS and windows, based
-on xara 0.1.3 by x0rro. tested against VARA HF 4.9.0 and FM 4.4.0. it adds
-support for the waveforms VARA HF 4.9.1 and VARA FM 4.4.1 use from 2027
-(tested on air), and named keyings of your own (see below).
+on XaraNext 1.3.0 by CowboyPilot, itself built on xara 0.1.3 by x0rro. tested
+against VARA HF 4.9.0 and FM 4.4.0. it adds support for the waveforms VARA HF
+4.9.1 and VARA FM 4.4.1 use from 2027 (tested on air), and named keyings of your own (see below).
 
-Skipwave was called XaraNext, and its programs `xara`, `xara-monitor` and
-`xara-keygen`. from 1.4 they are `skipwave`, `skipwave-monitor`,
+up to 1.3.1 this fork kept XaraNext's name, and its programs were `xara`,
+`xara-monitor` and `xara-keygen`. from 1.4 they are `skipwave`, `skipwave-monitor`,
 `skipwave-keygen` and the app `skipwave-app`, and the settings file is
 `skipwave.conf` in a `skipwave` folder (`~/.config/skipwave`,
 `%APPDATA%\skipwave`); settings in the old `xara` folders are copied over the
@@ -17,9 +17,14 @@ unchanged. the code's crates keep xara's names.
 
  - Skipwave by N1AMD, written with the help of Claude, an AI model made by
    Anthropic
- - xara by x0rro: the modem Skipwave is built on (MIT licence, see LICENSE)
- - the NR5P fork of xara: the Windows port, the desktop app, the built-in
-   monitor, received text and more, credited entry by entry in CHANGELOG.md
+ - XaraNext by CowboyPilot (https://github.com/CowboyPilot/xara): the version of
+   xara Skipwave started from, with the 2027 waveforms, named keyings and the FM
+   keyings (MIT licence)
+ - xara by x0rro (https://github.com/x0rro/xara): the modem all of these are built
+   on (MIT licence, see LICENSE)
+ - the NR5P fork of xara (https://github.com/NR5P/xara): the Windows
+   port, the desktop app, the built-in monitor, received text and more, credited
+   entry by entry in CHANGELOG.md
  - VARA by EA5HVK, which Skipwave is compatible with. Skipwave is not made or
    endorsed by him
 

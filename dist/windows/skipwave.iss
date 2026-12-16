@@ -65,7 +65,7 @@ ChangesEnvironment=yes
 CloseApplications=no
 
 [Messages]
-WelcomeLabel2=This will install Skipwave {#Version}, the VARA-compatible modem, on your computer.%n%nSkipwave is by N1AMD, written with the help of Claude, an AI model made by Anthropic. It is based on xara by x0rro, with work from the NR5P fork. It is compatible with VARA by EA5HVK, and not made or endorsed by him.%n%nIf xara is installed, Skipwave replaces it and keeps your settings.
+WelcomeLabel2=This will install Skipwave {#Version}, the VARA-compatible modem, on your computer.%n%nSkipwave is by N1AMD, written with the help of Claude, an AI model made by Anthropic. It is based on XaraNext by CowboyPilot and xara by x0rro, with work from the NR5P fork. It is compatible with VARA by EA5HVK, and not made or endorsed by him.%n%nIf xara is installed, Skipwave replaces it and keeps your settings.
 
 [Tasks]
 Name: path; Description: "Add Skipwave to my PATH, to run it from a Command Prompt"

@@ -1,9 +1,7 @@
 # contributing
 
-XaraNext is a standalone project. it started from xara 0.1.3 by x0rro and
-keeps that history and its MIT license, but it is maintained here on its own:
-the modem, the waveform keying support (the 2027 keying of VARA HF 4.9.1 and
-named keyings), the docs and the tests.
+Skipwave is maintained here on its own. it started from XaraNext 1.3.0 by
+CowboyPilot, which is built on xara 0.1.3 by x0rro, and keeps their MIT license.
 
 bug fixes and improvements to any of it are welcome here.
 

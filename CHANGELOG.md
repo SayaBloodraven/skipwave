@@ -14,6 +14,7 @@
   TX
 - the log has each broadcast handed to the KISS host (VarAC) in full, as
   "< KISS cmd 02 20 B ...", to compare with another modem's copy
+- credits: XaraNext by CowboyPilot, which Skipwave started from, was not named
 
 ## Skipwave 1.4.11
 
