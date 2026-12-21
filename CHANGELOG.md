@@ -1,5 +1,17 @@
 # Changelog
 
+## Skipwave 1.4.15
+
+- a beacon heard without its announcement is no longer searched for on the
+  last station's frequency. The receiver that reads them added each frame's
+  leftover frequency error to its tuning, so one station's offset was carried
+  into the next station's weak beacon: WA2FHX on 2026-12-17, right after
+  W0KDE, which VARA read. Replayed over 18.6 hours of 40 m recordings it
+  reads three beacons more (WA2FHX, K9AHO, KD6HWZ) and loses none
+- a link frame read only on the burst second look of 1.4.13 says so in the
+  log ("burst: 1 read on a second look"), so the rescues can be counted on
+  the air
+
 ## Skipwave 1.4.14
 
 - broadcasts are read while a caller is awaited. A connect request is
