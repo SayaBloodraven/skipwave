@@ -434,6 +434,7 @@ impl OfdmEngine {
         let df_tot;
         let points;
         let mut out;
+        let mut second_look = false;
         if !self.qam {
             let r = unit(s.conj());
             let mut d = eq::diff(&c, self.nsy, self.nb, r);
@@ -451,6 +452,7 @@ impl OfdmEngine {
                     let again = dec.decode(self.record, &self.soft_diff(&mut d).0);
                     if again.ok {
                         out = again;
+                        second_look = true;
                     }
                 }
             }
@@ -467,6 +469,7 @@ impl OfdmEngine {
                     let again = dec.decode(self.record, &self.soft_qam(&c, Some(&w)).0);
                     if again.ok {
                         out = again;
+                        second_look = true;
                     }
                 }
             }
@@ -487,6 +490,7 @@ impl OfdmEngine {
             metric: coh,
             shape: if self.l.bps == 1 { super::Shape::Pair } else { super::Shape::Grid },
             points,
+            second_look,
         })
     }
 }

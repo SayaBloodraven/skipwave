@@ -284,6 +284,7 @@ impl FskEngine {
             metric,
             points: super::band_points(&self.shown(&rows)),
             shape: super::Shape::Bands,
+            second_look: false,
         })
     }
 }

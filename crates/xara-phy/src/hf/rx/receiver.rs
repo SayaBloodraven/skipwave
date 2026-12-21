@@ -66,6 +66,8 @@ pub struct Decoded {
     /// Some of the frame's received symbols, for the constellation display.
     pub points: Vec<[f32; 2]>,
     pub shape: super::Shape,
+    /// Read only on a second look, with a burst over part of it all but left out.
+    pub second_look: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -232,6 +234,12 @@ pub struct Receiver {
     /// would answer it and key up while the partner was still sending. A frame that starts
     /// when the partner is due and fails is handed over at once, as before.
     pub partner_gap48: Option<i64>,
+    /// Whether a decoded transmission's leftover frequency error is added to `afc_hz`, so
+    /// that the next one is read on the same station's frequency. Right in a link, where the
+    /// next transmission is the partner's again. Wrong for a receiver that reads whatever
+    /// station is next with nothing in front to measure its offset: one station's offset
+    /// carried into another's weak broadcast cost it (WA2FHX after W0KDE, 12-17 00:49Z).
+    pub carry_afc: bool,
     engines: BTreeMap<Record, Engine>,
     asm: Assembly<FrameRx, Wait>,
     muted: Muted,
@@ -258,6 +266,7 @@ impl Receiver {
             confirm_end: true,
             retry_failed: false,
             partner_gap48: None,
+            carry_afc: true,
             engines: BTreeMap::new(),
             asm: Assembly::new(nframes),
             muted: Muted::default(),
@@ -575,7 +584,7 @@ impl Assemble for Receiver {
 
     fn finished(&mut self, frames: &[FrameRx]) {
         let good: Vec<f64> = frames.iter().filter(|f| f.frame.ok).map(|f| f.frame.afc_res).collect();
-        if !good.is_empty() {
+        if self.carry_afc && !good.is_empty() {
             let res = good.iter().sum::<f64>() / good.len() as f64;
             self.afc_hz += if self.linked { res / 2.0 } else { res };
         }

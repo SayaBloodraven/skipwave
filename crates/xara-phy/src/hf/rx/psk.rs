@@ -286,6 +286,7 @@ impl PskEngine {
         let points = super::psk_points(&seen, self.l.bps);
         let shape = if self.l.bps == 1 { super::Shape::Pair } else { super::Shape::Grid };
         let mut out = dec.decode(self.record, &llr);
+        let mut second_look = false;
         if !out.ok {
             let strength: Vec<Vec<f64>> = ds.iter().map(|d| d.iter().map(|v| v.norm()).collect()).collect();
             if let Some(w) = burst_weights(&strength) {
@@ -295,6 +296,7 @@ impl PskEngine {
                 let again = dec.decode(self.record, &self.soft(&mut ds).0);
                 if again.ok {
                     out = again;
+                    second_look = true;
                 }
             }
         }
@@ -314,6 +316,7 @@ impl PskEngine {
             metric: cands[i].0,
             points,
             shape,
+            second_look,
         })
     }
 }

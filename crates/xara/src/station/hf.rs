@@ -60,7 +60,13 @@ impl Unproto {
             bc: Broadcast::new(seed ^ KISS_SALT),
             rx,
             more: (1..broadcast::RX_SLOTS).map(|_| bc_rx()).collect(),
-            lone: bc_rx(),
+            // Reads any station's broadcast with no announcement to measure its offset first,
+            // so it does not keep the last station's.
+            lone: {
+                let mut r = bc_rx();
+                r.carry_afc = false;
+                r
+            },
             entries,
             codes: Vec::new(),
             cb,
@@ -331,11 +337,13 @@ impl Station {
                         _ => '-',
                     })
                     .collect();
+                let rescued = t.frames.iter().filter(|f| f.frame.ok && f.frame.second_look).count();
                 self.c.reports.push_back(Report::Trace(format!(
-                    "rx L{} [{ok}] end {:.3} {:?}",
+                    "rx L{} [{ok}] end {:.3} {:?}{}",
                     t.record,
                     secs(t_end),
-                    self.c.session.state()
+                    self.c.session.state(),
+                    if rescued > 0 { format!(" burst: {rescued} read on a second look") } else { String::new() }
                 )));
                 self.c.session.on_data(now, data_in(&t, t_end));
                 let mark = self.c.reports.len();

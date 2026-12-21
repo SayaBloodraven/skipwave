@@ -45,7 +45,9 @@ fn single_frames_every_level() {
             let mut rx = Receiver::new(bw, &[rec], 1, None);
             let ev = run(&mut rx, &x);
             let txs = ev.iter().filter(|e| matches!(e, Event::Tx(_))).count();
-            if decoded(&ev) != [frame.clone()] || txs != 1 {
+            // A clean frame is read the first time, and the log must not claim a second look.
+            let second = ev.iter().any(|e| matches!(e, Event::Frame(f) if f.frame.second_look));
+            if decoded(&ev) != [frame.clone()] || txs != 1 || second {
                 fails.push((bw, rec, decoded(&ev).len(), txs));
             }
         }
@@ -527,6 +529,7 @@ fn a_short_burst_from_another_station_does_not_sink_a_psk_or_ofdm_frame() {
     // first read fails. Levels 500/9, 500/11 and up and 2300/12 and up have too little
     // redundancy to lose that much of a frame, so they are not here.
     let mut fails = Vec::new();
+    let mut unmarked = Vec::new();
     for (bw, records) in [(Bandwidth::Hz500, 4..=8), (Bandwidth::Hz2300, 5..=11)] {
         let m = Modulator::new(bw);
         for rec in records.map(|n| Record::new(n).unwrap()) {
@@ -560,10 +563,38 @@ fn a_short_burst_from_another_station_does_not_sink_a_psk_or_ofdm_frame() {
                 ev.extend(run(&mut rx, &x[head..]));
                 if decoded(&ev) != [want.clone()] {
                     fails.push((bw, rec, trial));
+                } else if !ev.iter().any(|e| matches!(e, Event::Frame(f) if f.frame.ok && f.frame.second_look)) {
+                    // Every one of these needs the second look, and the log says when it saved one.
+                    unmarked.push((bw, rec, trial));
                 }
             }
         }
     }
     // Without the second read all 24 fail.
     assert!(fails.len() <= 2, "{fails:?}");
+    assert!(unmarked.is_empty(), "read but not marked as a second look: {unmarked:?}");
+}
+
+/// A receiver that reads whichever station is next (the station's for broadcasts heard
+/// without their announcement) must not keep one station's frequency offset for the next.
+/// A link receiver keeps it, since the next transmission is the partner's again.
+#[test]
+fn an_offset_is_kept_only_where_the_next_frame_is_the_same_station() {
+    let mut rng = Rng::new(31);
+    let bw = Bandwidth::Hz500;
+    let m = Modulator::new(bw);
+    let rec = bw.levels().next().unwrap();
+    let frame = random_frame(&mut rng, bw.level(rec).frame_bytes() as usize);
+    let x = shift(&burst(&mut rng, &m, rec, &[&frame], 0.002), 8.0);
+    for carry in [true, false] {
+        let mut rx = Receiver::new(bw, &[rec], 1, None);
+        rx.carry_afc = carry;
+        let ev = run(&mut rx, &x);
+        assert!(decoded(&ev).contains(&frame), "carry {carry}: not read");
+        if carry {
+            assert!(rx.afc_hz > 4.0, "carry: afc {} for 8 Hz", rx.afc_hz);
+        } else {
+            assert_eq!(rx.afc_hz, 0.0);
+        }
+    }
 }
