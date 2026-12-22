@@ -598,3 +598,49 @@ fn an_offset_is_kept_only_where_the_next_frame_is_the_same_station() {
         }
     }
 }
+
+/// Another station only a little stronger over the last 40% of a frame, as with the beacons of
+/// VP9NM, K0RVW and three more on 2026-12-20 to 22: too weak for the burst weighting to set
+/// aside, too long for the code to ride out. The second look reads it.
+#[test]
+fn a_long_overlap_by_a_slightly_stronger_station_does_not_sink_a_frame() {
+    let bw = Bandwidth::Hz500;
+    let m = Modulator::new(bw);
+    let (mut fails, mut second) = (Vec::new(), 0);
+    for rec in [1, 2].map(|n| Record::new(n).unwrap()) {
+        let mut rng = Rng::new(47);
+        for trial in 0..6 {
+            let n = bw.level(rec).frame_bytes() as usize;
+            let want = random_frame(&mut rng, n);
+            let other = random_frame(&mut rng, n);
+            let a = normalise(&m.transmission(rec, &[&want], &mut |k| rng.below(k)));
+            let b = normalise(&m.transmission(rec, &[&other], &mut |k| rng.below(k)));
+            let a0 = 96000usize;
+            let mut x = vec![0.0; a0 + a.len() + 96000];
+            for (i, v) in a.iter().enumerate() {
+                x[a0 + i] += v;
+            }
+            let b0 = a0 + a.len() * 3 / 5;
+            for (i, v) in b[24000..24000 + a.len() * 2 / 5].iter().enumerate() {
+                x[b0 + i] += v * 10f64.powf(7.0 / 20.0);
+            }
+            for v in &mut x {
+                *v += 0.3 * rng.gauss();
+            }
+            let mut rx = Receiver::new(bw, &[], 1, None);
+            rx.confirm_end = false;
+            rx.retry_failed = true;
+            let head = a0 - 4800;
+            let mut ev = run(&mut rx, &x[..head]);
+            rx.expect_from(&[rec], Some(1), head as i64);
+            ev.extend(run(&mut rx, &x[head..]));
+            if decoded(&ev) != [want.clone()] {
+                fails.push((rec.get(), trial));
+            }
+            second += ev.iter().filter(|e| matches!(e, Event::Frame(f) if f.frame.ok && f.frame.second_look)).count();
+        }
+    }
+    eprintln!("fails {fails:?}, second looks {second}");
+    assert!(fails.len() <= 1, "{fails:?}");
+    assert!(second >= 6, "only {second} needed the second look");
+}

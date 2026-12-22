@@ -1,5 +1,17 @@
 # Changelog
 
+## Skipwave 1.4.16
+
+- a slow frame (levels 1 to 3: beacons, broadcasts, slow link frames) that
+  another station lies on top of is read more often. One that fails to decode
+  is tried once more with every symbol given the same say. Before, an overlap
+  too weak or too long for the burst weighting to set aside outvoted the clean
+  symbols. Five beacons VARA read were lost that way on 40 m between
+  2026-12-20 and 22 (VP9NM, K8SRR, N9PMI, N9XG, K0RVW); replayed, all five are
+  read. Over 18.6 hours of other recordings, 40 and 20 m, it reads 12
+  broadcasts more than 1.4.15 and loses none. A frame that decodes the first
+  time is untouched
+
 ## Skipwave 1.4.15
 
 - a beacon heard without its announcement is no longer searched for on the

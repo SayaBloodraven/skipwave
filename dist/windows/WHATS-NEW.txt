@@ -1,8 +1,16 @@
-What's new in Skipwave 1.4.15
+What's new in Skipwave 1.4.16
 =============================
 
 Skipwave is a free modem that VarAC, Winlink Express and Pat use
 exactly as they use VARA.
+
+- Beacons and messages are read more often when another station is
+  transmitting on top of them. If one can't be read, Skipwave tries
+  again without letting the louder station drown out the clean parts.
+  Slow frames in a connection gain from it too.
+
+In 1.4.15
+---------
 
 - Weak beacons are read more often. After reading one station,
   Skipwave could look for the next station's beacon on the first

@@ -199,6 +199,24 @@ impl FskEngine {
         llr
     }
 
+    /// For a second look at a frame that did not decode: every symbol gets the same say
+    /// however strong it came in, its tones taken as shares of its total. Another station on
+    /// top of part of the frame, too weak or too long for `burst_weight` to set aside, puts
+    /// energy in many of a symbol's tones at once: by share such a symbol says little, where
+    /// by strength it outvoted the clean ones. Five beacons VARA read were lost that way on
+    /// 40 m between 2026-12-20 and 22 (VP9NM, K8SRR, N9PMI, N9XG, K0RVW). Not used for the
+    /// first look, as under fading the strong symbols are the ones to trust.
+    fn demap_shares(&self, rows: &[Vec<f64>]) -> Vec<f64> {
+        let mut llr = Vec::with_capacity(self.l.n() as usize);
+        for (r, row) in rows.iter().enumerate().filter(|(r, _)| !self.is_pilot[*r]) {
+            let mut m: Vec<f64> = (0..self.tones).map(|v| row[self.tone(r, GRAY[v])]).collect();
+            let total = m.iter().sum::<f64>() + 1e-30;
+            m.iter_mut().for_each(|v| *v /= total);
+            energy_llrs(&m, self.l.bps, &mut llr);
+        }
+        llr
+    }
+
     /// For the constellation display: each bit's strongest "0" tone against its strongest
     /// "1" tone, as a share of the two: +1 or -1 for a clean symbol however strong the
     /// signal, nearer 0 the more noise there is. The noise in the losing tone holds even a
@@ -264,7 +282,15 @@ impl FskEngine {
         }
         let rows = self.rows_at(buf, t, sh);
         let llr = self.demap(&rows);
-        let out = dec.decode(self.record, &llr);
+        let mut out = dec.decode(self.record, &llr);
+        let mut second_look = false;
+        if !out.ok {
+            let again = dec.decode(self.record, &self.demap_shares(&rows));
+            if again.ok {
+                out = again;
+                second_look = true;
+            }
+        }
         let raw = self.raw_snr(&rows);
         let norm = |r: f64| snr::normalise(r, self.l);
         let sv: f64 =
@@ -284,7 +310,7 @@ impl FskEngine {
             metric,
             points: super::band_points(&self.shown(&rows)),
             shape: super::Shape::Bands,
-            second_look: false,
+            second_look,
         })
     }
 }

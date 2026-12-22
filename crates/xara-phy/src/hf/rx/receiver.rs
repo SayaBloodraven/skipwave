@@ -66,7 +66,7 @@ pub struct Decoded {
     /// Some of the frame's received symbols, for the constellation display.
     pub points: Vec<[f32; 2]>,
     pub shape: super::Shape,
-    /// Read only on a second look, with a burst over part of it all but left out.
+    /// Read only on a second look, with another station's signal over part of it held down.
     pub second_look: bool,
 }
 
