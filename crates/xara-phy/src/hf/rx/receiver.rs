@@ -240,6 +240,9 @@ pub struct Receiver {
     /// station is next with nothing in front to measure its offset: one station's offset
     /// carried into another's weak broadcast cost it (WA2FHX after W0KDE, 12-17 00:49Z).
     pub carry_afc: bool,
+    /// Whether control frames are searched for in finer frequency steps (see
+    /// [`CtrlDetector::search_fine`]). Read when the detector is made.
+    pub fine_ctrl: bool,
     engines: BTreeMap<Record, Engine>,
     asm: Assembly<FrameRx, Wait>,
     muted: Muted,
@@ -267,6 +270,7 @@ impl Receiver {
             retry_failed: false,
             partner_gap48: None,
             carry_afc: true,
+            fine_ctrl: false,
             engines: BTreeMap::new(),
             asm: Assembly::new(nframes),
             muted: Muted::default(),
@@ -320,6 +324,9 @@ impl Receiver {
             (Some(e), Some(c)) => c.set_entries(e),
             (Some(e), None) => {
                 let mut c = CtrlDetector::new(self.bw, e);
+                if self.fine_ctrl {
+                    c.search_fine();
+                }
                 c.start_at(self.buf.base.max(self.buf.end() - 40 * 128));
                 self.ctrl = Some(c);
             }

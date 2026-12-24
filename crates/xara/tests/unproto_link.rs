@@ -452,3 +452,28 @@ fn the_offset_of_each_broadcast_is_shown() {
         assert!(got == 1 && (afc - hz).abs() < 1.5, "{hz} Hz off: {got} read, shown as {afc}");
     }
 }
+
+/// An announcement is found wherever the last station heard was: here one far off frequency
+/// the one way, then one the other way, further from the first than an announcement is looked
+/// for. Short ones, as only beacon-length broadcasts are read with no announcement.
+#[test]
+fn one_stations_offset_does_not_hide_the_next_ones_announcement() {
+    let (head, data) = broadcast_audio(b"Hi");
+    let whole: Vec<f64> = head.iter().chain(&data).map(|v| 0.1 * v).collect();
+    let mut st = Station::new(Config::new(Bandwidth::Hz500, "N1CALL"), Options::default());
+    st.set_kiss_rx(true);
+    let mut rng = air::Rng(4);
+    let mut out = vec![0.0; BLOCK];
+    for hz in [75.0, -75.0, 75.0] {
+        let x = [vec![0.0; 96_000], shifted(&whole, hz), vec![0.0; 96_000]].concat();
+        let x: Vec<f64> = x.iter().map(|v| v + 0.005 * rng.gauss()).collect();
+        let mut got = 0;
+        for c in x.chunks_exact(BLOCK) {
+            st.process(c, &mut out);
+            while let Some(r) = st.pop() {
+                got += usize::from(matches!(r, Report::Kiss(..)));
+            }
+        }
+        assert_eq!(got, 1, "{hz} Hz off");
+    }
+}

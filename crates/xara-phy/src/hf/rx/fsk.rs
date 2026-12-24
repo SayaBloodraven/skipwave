@@ -12,6 +12,9 @@ use std::sync::Arc;
 const HOP: i64 = 4;
 const MIN_HITS: usize = 14;
 const FRACTIONS: [f64; 7] = [-0.375, -0.25, -0.125, 0.0, 0.125, 0.25, 0.375];
+/// Where a frame that did not decode is tried again, around the place its pilots gave.
+const NEAR_SAMPLES: [i64; 5] = [0, 6, -6, 12, -12];
+const NEAR_BINS: [f64; 5] = [0.0, 0.125, -0.125, 0.25, -0.25];
 
 pub(crate) struct FskEngine {
     pub record: Record,
@@ -289,6 +292,28 @@ impl FskEngine {
             if again.ok {
                 out = again;
                 second_look = true;
+            }
+        }
+        let (mut t, mut sh, mut rows) = (t, sh, rows);
+        if !out.ok {
+            // The pilots of a weak frame, or of one under another station, put it a little off
+            // where it is, and near the limit that alone sinks it: one beacon read at 1 of 13
+            // tunings 1 to 3 Hz apart. So the places around are tried too.
+            let near = NEAR_SAMPLES.iter().flat_map(|&a| NEAR_BINS.map(|b| (a, b))).skip(1);
+            for (dt, df) in near {
+                let (t2, sh2) = (t + dt, sh + df * self.binhz);
+                if t2 < buf.base || t2 + self.span > buf.end() {
+                    continue;
+                }
+                let r2 = self.rows_at(buf, t2, sh2);
+                let mut again = dec.decode(self.record, &self.demap(&r2));
+                if !again.ok {
+                    again = dec.decode(self.record, &self.demap_shares(&r2));
+                }
+                if again.ok {
+                    (out, second_look, t, sh, rows) = (again, true, t2, sh2, r2);
+                    break;
+                }
             }
         }
         let raw = self.raw_snr(&rows);

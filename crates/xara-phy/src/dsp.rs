@@ -68,7 +68,18 @@ impl Window {
     }
 
     pub fn at(&mut self, track: &Track<Complex64>, a: i64, len: usize) -> &[Complex64] {
+        self.tuned_up(track, a, len, 0.0)
+    }
+
+    /// [`Window::at`], with every bin `up` of a bin higher in frequency.
+    pub fn tuned_up(&mut self, track: &Track<Complex64>, a: i64, len: usize, up: f64) -> &[Complex64] {
         track.fill(a, a + len as i64, &mut self.buf);
+        if up != 0.0 {
+            let w = -2.0 * PI * up / self.fft.len() as f64;
+            for (n, v) in self.buf.iter_mut().enumerate() {
+                *v *= Complex64::from_polar(1.0, w * n as f64);
+            }
+        }
         self.buf.resize(self.fft.len(), Complex64::default());
         self.fft.process_with_scratch(&mut self.buf, &mut self.scratch);
         &self.buf

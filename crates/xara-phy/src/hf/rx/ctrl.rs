@@ -17,6 +17,8 @@ const COMB_TONES: usize = COMB as usize;
 pub const NFFT: usize = 256;
 pub const NBLK: usize = NFFT - 26;
 pub const HB_HZ: f64 = FS3 / NFFT as f64;
+/// Steps per bin of a fine search.
+const FINE: usize = 4;
 pub const MIN_SCORE: f64 = 0.15;
 const REF_2500_DB: f64 = 13.8;
 
@@ -42,6 +44,7 @@ struct Entry {
 
 #[derive(Clone, Copy)]
 struct Held {
+    grid: usize,
     offset: i64,
     entry: usize,
     hits: usize,
@@ -83,11 +86,13 @@ pub(crate) struct Stft {
     win: Window,
     pub spec: Track<Spectra>,
     stft_next: i64,
+    /// Tuned up by this much of a bin.
+    up: f64,
 }
 
 impl Stft {
     pub fn new(keep: usize) -> Self {
-        Self { win: Window::new(NFFT), spec: Track::new(keep), stft_next: 0 }
+        Self { win: Window::new(NFFT), spec: Track::new(keep), stft_next: 0, up: 0.0 }
     }
 
     pub fn start_at(&mut self, start: i64) {
@@ -102,7 +107,7 @@ impl Stft {
         }
         let rows: Vec<Spectra> = (self.stft_next..=j_hi)
             .map(|j| {
-                let seg = self.win.at(buf, j * HOP, NS);
+                let seg = self.win.tuned_up(buf, j * HOP, NS, self.up);
                 let mut r = Spectra { power: std::array::from_fn(|k| seg[k].norm_sqr() as f32), ..Spectra::default() };
                 for h in 0..NBLK {
                     (r.comb_sum[h], r.comb_max[h]) = (0..COMB_TONES)
@@ -121,6 +126,8 @@ pub struct CtrlDetector {
     bw: Bandwidth,
     tabs: Vec<Table>,
     stft: Stft,
+    /// Spectra at `FINE - 1` steps between the bins, for a finer search in frequency.
+    fine: Vec<Stft>,
     search_next: [Option<i64>; 3],
     holds: [Hold<Held>; 3],
 }
@@ -131,11 +138,31 @@ impl CtrlDetector {
             bw,
             tabs: Vec::new(),
             stft: Stft::new(ROWS as usize * 40),
+            fine: Vec::new(),
             search_next: [None; 3],
             holds: Fmt::ALL.map(|f| Hold::new(2 * EIGHTH, 4 * EIGHTH * (f.params().nsym as i64 - 1))),
         };
         d.set_entries(entries);
         d
+    }
+
+    /// Search in steps of a quarter of a bin (3 Hz) while not linked. Whole bins are 12 Hz
+    /// apart, and an announcement near the hit limit has up to 7 fewer hits between two of
+    /// them than on one, so whether it was heard hung on the station's exact frequency
+    /// (KG9B, 2026-12-24; N9JYJ, 2026-12-17).
+    pub fn search_fine(&mut self) {
+        self.fine = (1..FINE)
+            .map(|g| {
+                let mut st = Stft::new(ROWS as usize * 40);
+                st.up = g as f64 / FINE as f64;
+                st.start_at(self.stft.stft_next * HOP);
+                st
+            })
+            .collect();
+    }
+
+    fn grid(&self, g: usize) -> &Track<Spectra> {
+        if g == 0 { &self.stft.spec } else { &self.fine[g - 1].spec }
     }
 
     pub fn set_entries(&mut self, entries: &[CtrlEntry]) {
@@ -193,15 +220,22 @@ impl CtrlDetector {
 
     pub fn start_at(&mut self, start: i64) {
         self.stft.start_at(start);
+        for st in &mut self.fine {
+            st.start_at(start);
+        }
         self.search_next = [None; 3];
     }
 
-    fn score(&self, f: Fmt, j: i64, offset: i64, e: &Entry) -> (f64, usize, f64) {
-        score(&self.stft.spec, &self.tabs[f.index()], j, offset, e)
+    fn score(&self, g: usize, f: Fmt, j: i64, offset: i64, e: &Entry) -> (f64, usize, f64) {
+        score(self.grid(g), &self.tabs[f.index()], j, offset, e)
     }
 
     pub fn step(&mut self, buf: &Track<Complex64>, linked: bool) -> Vec<CtrlDetection> {
         self.stft.update(buf);
+        for st in &mut self.fine {
+            st.update(buf);
+        }
+        let grids = if linked { 1 } else { 1 + self.fine.len() };
         let max_offset = if linked { 3 } else { 10 };
         let mut found = Vec::new();
         for fmt in Fmt::ALL {
@@ -210,24 +244,27 @@ impl CtrlDetector {
             if tb.entries.is_empty() {
                 continue;
             }
-            let lo_ok = self.stft.spec.base + ROWS * (tb.symbols as i64 - 1);
+            let lo_ok = (0..grids).map(|g| self.grid(g).base).max().unwrap() + ROWS * (tb.symbols as i64 - 1);
             let hi = self.stft.spec.end() - 1;
             let lo = self.search_next[f].unwrap_or(lo_ok).max(lo_ok);
             if hi < lo {
                 continue;
             }
             for j in lo..=hi {
-                let rows: Vec<&Spectra> =
-                    (0..tb.symbols).map(|k| self.stft.spec.at(j - ROWS * (tb.symbols - 1 - k) as i64)).collect();
                 let mut best: Option<(f64, Held)> = None;
-                for offset in -max_offset..=max_offset {
-                    for (index, e) in tb.entries.iter().enumerate() {
-                        if !enough_hits(&rows, tb, offset, e) {
-                            continue;
-                        }
-                        let (sc, hits, _) = score(&self.stft.spec, tb, j, offset, e);
-                        if hits >= tb.min_hits && sc >= MIN_SCORE && best.is_none_or(|b| sc > b.0) {
-                            best = Some((sc, Held { offset, entry: index, hits }));
+                for grid in 0..grids {
+                    let spec = self.grid(grid);
+                    let rows: Vec<&Spectra> =
+                        (0..tb.symbols).map(|k| spec.at(j - ROWS * (tb.symbols - 1 - k) as i64)).collect();
+                    for offset in -max_offset..=max_offset {
+                        for (index, e) in tb.entries.iter().enumerate() {
+                            if !enough_hits(&rows, tb, offset, e) {
+                                continue;
+                            }
+                            let (sc, hits, _) = score(spec, tb, j, offset, e);
+                            if hits >= tb.min_hits && sc >= MIN_SCORE && best.is_none_or(|b| sc > b.0) {
+                                best = Some((sc, Held { grid, offset, entry: index, hits }));
+                            }
                         }
                     }
                 }
@@ -243,13 +280,13 @@ impl CtrlDetector {
     fn emit(&self, f: Fmt, (j, _, x): (i64, f64, Held)) -> CtrlDetection {
         let tb = &self.tabs[f.index()];
         let (offset, e) = (x.offset, &tb.entries[x.entry]);
-        let y: Vec<f64> = (offset - 1..=offset + 1).map(|trial| self.score(f, j, trial, e).2).collect();
+        let y: Vec<f64> = (offset - 1..=offset + 1).map(|trial| self.score(x.grid, f, j, trial, e).2).collect();
         let den = y[0] - 2.0 * y[1] + y[2];
         let dlt = if den < 0.0 { 0.5 * (y[0] - y[2]) / den } else { 0.0 };
-        let df = (offset as f64 + dlt.clamp(-0.5, 0.5)) * HB_HZ;
+        let df = (offset as f64 + x.grid as f64 / FINE as f64 + dlt.clamp(-0.5, 0.5)) * HB_HZ;
         let mut ratio = 0.0;
         for k in 0..tb.symbols {
-            let row = self.stft.spec.at(j - ROWS * (tb.symbols - 1 - k) as i64);
+            let row = self.grid(x.grid).at(j - ROWS * (tb.symbols - 1 - k) as i64);
             for i in 0..tb.tones {
                 let et = f64::from(row.power[clamp_bin(2 * e.tones[k][i] as i64 + offset, NFFT)]);
                 let bs = f64::from(row.comb_sum[clamp_bin(2 * e.blocks[k][i] as i64 + offset, NBLK)]);

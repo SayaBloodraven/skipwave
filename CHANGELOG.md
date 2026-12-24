@@ -1,5 +1,22 @@
 # Changelog
 
+## Skipwave 1.4.17
+
+- announcements of beacons and broadcasts are heard whatever station was heard
+  before. The receiver listening for them kept the last station's frequency
+  offset, and a shift of 2 Hz lost KG9B's on 2026-12-24, which VARA read. They
+  now have a receiver of their own, which stays on the nominal frequency, and
+  each announced frame is read by another, tuned to its station
+- announcements are searched for every 3 Hz rather than every 12. At the limit
+  of hearing, one that fell between two steps was heard 15 times in 40, now 32
+- a slow frame (levels 1 to 3) that fails to decode is tried again at 24 places
+  around the one found, up to 12 samples and a quarter of a tone away. Near the
+  limit, being off by a few hertz was enough to lose it
+- replayed over 80 hours of recordings on 40 and 20 m, all this reads 34
+  broadcasts more than 1.4.16 and loses one
+- between links, the receiver waiting for a caller no longer keeps the last
+  partner's frequency offset
+
 ## Skipwave 1.4.16
 
 - a slow frame (levels 1 to 3: beacons, broadcasts, slow link frames) that

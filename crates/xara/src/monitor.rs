@@ -1065,7 +1065,7 @@ impl Monitor {
             Event::Ctrl(c) => {
                 let d = &c.det;
                 self.bc_ctrl.push_back(d.t_end);
-                if self.bc.on_ctrl(d.code, c.t_end48()) {
+                if self.bc.on_ctrl(d.code, c.t_end48()).is_some() {
                     let rec = Record::Unproto { code: d.code, fmt: d.fmt, hits: d.hits, snr: d.snr_norm };
                     self.push(d.t_end, Ev::Rec(rec));
                 }

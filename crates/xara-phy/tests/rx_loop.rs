@@ -644,3 +644,66 @@ fn a_long_overlap_by_a_slightly_stronger_station_does_not_sink_a_frame() {
     assert!(fails.len() <= 1, "{fails:?}");
     assert!(second >= 6, "only {second} needed the second look");
 }
+
+/// A weak control frame is heard about as often whatever its exact frequency. The whole-bin
+/// search loses many that fall between two of its steps (KG9B's announcement, 2026-12-24).
+#[test]
+fn a_fine_search_hears_weak_control_frames_between_the_bins() {
+    use xara_phy::call::call_hash;
+    use xara_phy::hf::ctrl::{Codebook, Fmt, Role, leadin_grids, leadin_symbols, synth};
+    use xara_phy::hf::rx::ctrl::{HB_HZ, rx_entries};
+    const TRIALS: usize = 40;
+    // -14.6 dB in 2500 Hz.
+    const NOISE: f64 = 2.0;
+    let bw = Bandwidth::Hz500;
+    let cb = Codebook::new(call_hash(b"N1CALL"), [call_hash(b"N2CALL"), 0, 0, 0, 0], Role::Caller, bw);
+    let entries: Vec<_> = rx_entries(&cb, 0).into_iter().filter(|e| e.fmt == Fmt::F0 && e.code == 12).collect();
+    let lead = &leadin_grids()[Fmt::F0.index()][..leadin_symbols(Fmt::F0, 12, 0) as usize];
+    let mut x = vec![0.0; 24000];
+    x.extend(normalise(&synth(lead, cb.rx(Fmt::F0, 12))));
+    x.extend(vec![0.0; 24000]);
+    let heard = |fine: bool, hz: f64| {
+        let clean = shift(&x, hz);
+        let mut rng = Rng::new(61);
+        (0..TRIALS)
+            .filter(|_| {
+                let x: Vec<f64> = clean.iter().map(|v| v + NOISE * rng.gauss()).collect();
+                let mut rx = Receiver::new(bw, &[], 1, None);
+                rx.fine_ctrl = fine;
+                rx.set_ctrl_entries(Some(&entries));
+                run(&mut rx, &x).iter().any(|e| matches!(e, Event::Ctrl(c) if (c.afc_hz - hz).abs() < 8.0))
+            })
+            .count()
+    };
+    let (on, between) = (heard(false, 0.0), heard(false, HB_HZ / 2.0));
+    let (fine_on, fine_between) = (heard(true, 0.0), heard(true, HB_HZ / 2.0));
+    eprintln!("whole bins: {on} on, {between} between; fine: {fine_on} on, {fine_between} between, of {TRIALS}");
+    assert!(between < TRIALS / 2, "too strong a signal to test anything: {between}");
+    assert!(fine_on >= on && fine_between >= TRIALS * 7 / 10, "{fine_on} on, {fine_between} between");
+}
+
+/// A frame at the limit is tried again around the place its pilots gave: a few hertz off is
+/// enough to sink it there.
+#[test]
+fn weak_frames_are_tried_around_where_they_were_found() {
+    let bw = Bandwidth::Hz500;
+    let m = Modulator::new(bw);
+    let rec = Record::new(2).unwrap();
+    let mut rng = Rng::new(71);
+    let (mut read, mut second) = (0, 0);
+    for _ in 0..60 {
+        let frame = random_frame(&mut rng, bw.level(rec).frame_bytes() as usize);
+        let x = burst(&mut rng, &m, rec, &[&frame], 0.0);
+        let x: Vec<f64> = x.iter().map(|v| v + 1.6 * rng.gauss()).collect();
+        let mut rx = Receiver::new(bw, &[rec], 1, None);
+        for e in run(&mut rx, &x) {
+            if let Event::Frame(f) = e {
+                assert!(!f.frame.ok || f.frame.bytes == frame, "a frame that was never sent");
+                read += usize::from(f.frame.ok);
+                second += usize::from(f.frame.ok && f.frame.second_look);
+            }
+        }
+    }
+    eprintln!("read {read} of 60, {second} on another try");
+    assert!(read >= 33 && second >= 4, "{read} read, {second} on another try");
+}

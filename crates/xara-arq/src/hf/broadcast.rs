@@ -262,21 +262,21 @@ impl Broadcast {
         }
     }
 
-    /// An announcement ending at `t_end`: taken, and the receiver it is given said with
-    /// [`Event::Expect`], unless this station is sending or every receiver is busy.
-    pub fn on_ctrl(&mut self, code: u32, t_end: Time) -> bool {
+    /// An announcement ending at `t_end`: taken, and the slot it is given returned and said
+    /// with [`Event::Expect`], unless this station is sending or every receiver is busy.
+    pub fn on_ctrl(&mut self, code: u32, t_end: Time) -> Option<usize> {
         if self.phase != Phase::Idle {
-            return false;
+            return None;
         }
         let level = match kiss::level_for_code(code) {
             Some(l) if self.kiss_rx => l,
             None if code == CQ && self.cq_rx => cq::RECORD,
-            _ => return false,
+            _ => return None,
         };
-        let Some(slot) = self.slots.iter().position(Option::is_none) else { return false };
+        let slot = self.slots.iter().position(Option::is_none)?;
         self.slots[slot] = Some(Slot { level, until: t_end + window(level), reasm: Reassembler::default() });
         self.out.push_back(Event::Expect { slot, level: Some(level), from: t_end });
-        true
+        Some(slot)
     }
 
     /// A frame read by receiver `slot`. A frame another receiver has already read (two
