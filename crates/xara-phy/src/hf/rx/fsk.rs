@@ -10,7 +10,13 @@ use rustfft::{Fft, FftPlanner};
 use std::sync::Arc;
 
 const HOP: i64 = 4;
+/// How many of a frame's 24 pilots must come in on their tone for it to be taken for one.
 const MIN_HITS: usize = 14;
+/// How many are enough where a frame has been announced (`Receiver::weak_frames`), when it
+/// also decodes. A frame that lies between two bins loses pilots in both: KB3PCY's beacon,
+/// 2026-12-23 14:02Z, had 13 in the bin tried and decoded with room to spare. Plain noise
+/// reaches 12 every half minute or so, too often to hand such a frame on undecoded.
+const WEAK_HITS: usize = 12;
 const FRACTIONS: [f64; 7] = [-0.375, -0.25, -0.125, 0.0, 0.125, 0.25, 0.375];
 /// Where a frame that did not decode is tried again, around the place its pilots gave.
 const NEAR_SAMPLES: [i64; 5] = [0, 6, -6, 12, -12];
@@ -37,6 +43,7 @@ pub(crate) struct FskEngine {
     pub(crate) stft_next: i64,
     pub(crate) search_next: i64,
     hold: Hold<i64>,
+    weak: Hold<i64>,
 }
 
 impl FskEngine {
@@ -74,6 +81,7 @@ impl FskEngine {
             stft_next: 0,
             search_next: 0,
             hold: Hold::new(4, (nrow as i64 - 2) * hop_rows),
+            weak: Hold::new(hop_rows, hop_rows),
         }
     }
 
@@ -140,14 +148,22 @@ impl FskEngine {
         }
         for j in lo..=c_hi {
             let mut best: Option<(f64, i64)> = None;
+            let mut weak: Option<(f64, i64)> = None;
             for d in -dmax..=dmax {
                 let (frac, hits) = self.metric(j, d);
-                if hits >= MIN_HITS && best.is_none_or(|b| frac > b.0) {
-                    best = Some((frac, d));
+                let kept = if hits >= MIN_HITS { &mut best } else { &mut weak };
+                if hits >= WEAK_HITS && kept.is_none_or(|b| frac > b.0) {
+                    *kept = Some((frac, d));
                 }
             }
             if let Some((j, _, d)) = self.hold.offer(j, best.filter(|b| b.0 > 0.0)) {
                 out.push(Detection { record: self.record, t: j * HOP, hint: Hint::Fsk(d) });
+            }
+            // Kept apart from the search above, so that nothing it would find is held off. It
+            // waits a symbol, for a place found above to be read first: the flank of a good
+            // frame, a bin or a few milliseconds off, can decode too, its offset read wrong.
+            if let Some((j, _, d)) = self.weak.offer(j, weak.filter(|_| ctx.weak)) {
+                out.push(Detection { record: self.record, t: j * HOP, hint: Hint::FskWeak(d) });
             }
         }
         self.search_next = c_hi + 1;

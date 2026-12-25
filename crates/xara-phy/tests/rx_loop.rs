@@ -1,7 +1,7 @@
 mod common;
 
 use common::{Rng, random_frame};
-use xara_phy::hf::level::{Bandwidth, Record};
+use xara_phy::hf::level::{Bandwidth, Record, Waveform};
 use xara_phy::hf::rx::receiver::{Event, Receiver};
 use xara_phy::hf::tx::Modulator;
 
@@ -706,4 +706,52 @@ fn weak_frames_are_tried_around_where_they_were_found() {
     }
     eprintln!("read {read} of 60, {second} on another try");
     assert!(read >= 33 && second >= 4, "{read} read, {second} on another try");
+}
+
+/// `x`, a slow frame's transmission, with `wrong` of its 24 pilots sent on another tone.
+fn spoil_pilots(m: &Modulator, rec: Record, x: &mut [f64], wrong: usize) {
+    let l = m.bw.level(rec);
+    let Waveform::Fsk { symbols, sps, first, last, step } = l.waveform else { panic!("not a slow level") };
+    let other = &m.tables[rec.index()].other;
+    let (rows, len) = (symbols as usize - 1, 16 * sps as usize);
+    let pairs = &other[rows + 24..];
+    let level = x.iter().fold(0.0, |a: f64, v| a.max(v.abs()));
+    for i in (0..rows).filter(|&i| pairs[2 * i] != 0).take(wrong) {
+        let tone = u32::from(other[i]) + step * ((u32::from(pairs[2 * i + 1]) + 3) % 8) - first;
+        let bin = first + tone % (last - first + 1);
+        let at = (l.lead_in() as usize + i) * len;
+        for (n, v) in x[at..at + len].iter_mut().enumerate() {
+            *v = level * (std::f64::consts::TAU * f64::from(bin) * n as f64 / len as f64).sin();
+        }
+    }
+}
+
+#[test]
+fn an_announced_frame_with_few_pilots_left_is_read() {
+    // KB3PCY's beacon on 2026-12-23, which VARA read: 13 of its pilots came in on their tone,
+    // one too few for it to be tried, and it would have decoded.
+    let bw = Bandwidth::Hz500;
+    let m = Modulator::new(bw);
+    for rec in [1, 2, 3].map(|n| Record::new(n).unwrap()) {
+        for (weak_frames, wrong, reads) in [(false, 10, true), (false, 12, false), (true, 12, true), (true, 13, false)]
+        {
+            let mut rng = Rng::new(53);
+            let want = random_frame(&mut rng, bw.level(rec).frame_bytes() as usize);
+            let mut tx = m.transmission(rec, &[&want], &mut |n| rng.below(n));
+            spoil_pilots(&m, rec, &mut tx, wrong);
+            let mut x = vec![0.0; 24000];
+            x.extend(normalise(&tx));
+            x.extend(vec![0.0; 24000]);
+            for v in &mut x {
+                *v += 0.01 * rng.gauss();
+            }
+            let mut rx = Receiver::new(bw, &[rec], 1, None);
+            rx.confirm_end = false;
+            rx.retry_failed = true;
+            rx.weak_frames = weak_frames;
+            let got = decoded(&run(&mut rx, &x));
+            let expected = if reads { vec![want] } else { Vec::new() };
+            assert!(got == expected, "{rec:?} weak_frames {weak_frames}, {wrong} pilots wrong: {} read", got.len());
+        }
+    }
 }

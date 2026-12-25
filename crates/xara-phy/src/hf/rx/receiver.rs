@@ -31,6 +31,7 @@ const FRAME2_LOOKAHEAD: i64 = 3 * 32 + 16;
 pub(crate) struct Ctx<'a> {
     pub buf: &'a Track<Complex64>,
     pub linked: bool,
+    pub weak: bool,
     pub search_hz: f64,
     pub ofdm: &'a [Stft],
 }
@@ -45,6 +46,8 @@ pub(crate) struct Detection {
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Hint {
     Fsk(i64),
+    /// With fewer pilots on their tone than a frame normally has: counts only if it decodes.
+    FskWeak(i64),
     Psk,
     Ofdm(f64),
 }
@@ -191,7 +194,7 @@ impl Engine {
 
     fn decode(&self, buf: &Track<Complex64>, dec: &FrameDecoder, t: i64, index: usize, k: Hint) -> Option<Decoded> {
         match self {
-            Engine::Fsk(e) => e.decode(buf, dec, t, if let Hint::Fsk(d) = k { d } else { 0 }, index),
+            Engine::Fsk(e) => e.decode(buf, dec, t, if let Hint::Fsk(d) | Hint::FskWeak(d) = k { d } else { 0 }, index),
             Engine::Psk(e) => e.decode(buf, dec, t, index),
             Engine::Ofdm(e) => e.decode(buf, dec, t, if let Hint::Ofdm(fh) = k { fh } else { 0.0 }, index),
         }
@@ -243,6 +246,11 @@ pub struct Receiver {
     /// Whether control frames are searched for in finer frequency steps (see
     /// [`CtrlDetector::search_fine`]). Read when the detector is made.
     pub fine_ctrl: bool,
+    /// Outside a link, whether a slow frame is also looked for where fewer of its pilots than
+    /// usual came in on their tone. For a receiver told by an announcement which frame comes
+    /// and when. One that listens all the time would find such places in plain noise, and
+    /// would take up a weak frame that another receiver is reading rather than the one after.
+    pub weak_frames: bool,
     engines: BTreeMap<Record, Engine>,
     asm: Assembly<FrameRx, Wait>,
     muted: Muted,
@@ -271,6 +279,7 @@ impl Receiver {
             partner_gap48: None,
             carry_afc: true,
             fine_ctrl: false,
+            weak_frames: false,
             engines: BTreeMap::new(),
             asm: Assembly::new(nframes),
             muted: Muted::default(),
@@ -368,13 +377,24 @@ impl Receiver {
                 st.update(&self.buf, r);
             }
         }
-        let ctx = Ctx { buf: &self.buf, linked, search_hz: self.search_hz(), ofdm: &self.ofdm_stfts };
+        let weak = self.weak_frames && !linked;
+        let ctx = Ctx { buf: &self.buf, linked, weak, search_hz: self.search_hz(), ofdm: &self.ofdm_stfts };
         let mut dets: Vec<Detection> = self.engines.values_mut().flat_map(|e| e.step(&ctx)).collect();
         for (i, st) in self.ofdm_stfts.iter_mut().enumerate() {
             st.keep_from(self.engines.values().filter_map(|e| Some(e.ofdm()?.rows_kept(i))).min());
         }
-        dets.sort_by_key(|d| d.t);
+        dets.sort_by_key(|d| (matches!(d.hint, Hint::FskWeak(_)), d.t));
         for d in dets {
+            if matches!(d.hint, Hint::FskWeak(_)) {
+                // Part of a frame already read.
+                if d.t < self.asm.done_until - 64 {
+                    continue;
+                }
+                let read = self.engines.get(&d.record).and_then(|e| e.decode(&self.buf, &self.dec, d.t, 0, d.hint));
+                if !read.is_some_and(|r| r.ok) {
+                    continue;
+                }
+            }
             ev.extend(self.on_det(d.record, d.t, d.hint));
         }
         ev.extend(self.pending());

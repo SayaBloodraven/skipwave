@@ -62,7 +62,13 @@ impl Unproto {
         Self {
             bc: Broadcast::new(seed ^ KISS_SALT),
             rx,
-            slots: (0..broadcast::RX_SLOTS).map(|_| bc_rx()).collect(),
+            slots: (0..broadcast::RX_SLOTS)
+                .map(|_| {
+                    let mut r = bc_rx();
+                    r.weak_frames = true;
+                    r
+                })
+                .collect(),
             // Reads any station's broadcast with no announcement to measure its offset first,
             // so it does not keep the last station's.
             lone: {

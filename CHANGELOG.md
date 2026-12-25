@@ -1,5 +1,16 @@
 # Changelog
 
+## Skipwave 1.4.18
+
+- an announced slow frame (levels 1 to 3: beacons and broadcasts) is read with
+  12 of its 24 pilots on their tone, where it took 14. A frame that lies
+  between two frequency bins loses pilots in both: KB3PCY's beacon on
+  2026-12-23, which VARA read, had 13 and decoded with room to spare. The
+  weaker places are searched for apart from the others, only outside a link
+  and only where a frame was announced, and count only if they decode
+- replayed over 80 hours of recordings on 40 and 20 m, this reads 13
+  broadcasts more than 1.4.17 and loses none
+
 ## Skipwave 1.4.17
 
 - announcements of beacons and broadcasts are heard whatever station was heard
