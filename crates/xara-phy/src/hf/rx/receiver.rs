@@ -46,7 +46,8 @@ pub(crate) struct Detection {
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Hint {
     Fsk(i64),
-    /// With fewer pilots on their tone than a frame normally has: counts only if it decodes.
+    /// With fewer pilots on their tone than a frame normally has, or between two bins: counts
+    /// only if it decodes. In half bins.
     FskWeak(i64),
     Psk,
     Ofdm(f64),
@@ -129,7 +130,7 @@ pub fn to48(m: i64) -> i64 {
 }
 
 pub(crate) enum Engine {
-    Fsk(FskEngine),
+    Fsk(Box<FskEngine>),
     Psk(PskEngine),
     Ofdm(OfdmEngine),
 }
@@ -137,7 +138,7 @@ pub(crate) enum Engine {
 impl Engine {
     fn new(bw: Bandwidth, record: Record, t: &RecordTables, psk: &[Vec<Complex64>], ofdm: &[Vec<Complex64>]) -> Self {
         match bw.level(record).waveform {
-            Waveform::Fsk { .. } => Engine::Fsk(FskEngine::new(bw, record, &t.other)),
+            Waveform::Fsk { .. } => Engine::Fsk(Box::new(FskEngine::new(bw, record, &t.other))),
             Waveform::Psk { .. } => Engine::Psk(PskEngine::new(bw, record, &t.other, psk)),
             Waveform::Ofdm { .. } => Engine::Ofdm(OfdmEngine::new(bw, record, &t.other, ofdm)),
         }
@@ -194,7 +195,14 @@ impl Engine {
 
     fn decode(&self, buf: &Track<Complex64>, dec: &FrameDecoder, t: i64, index: usize, k: Hint) -> Option<Decoded> {
         match self {
-            Engine::Fsk(e) => e.decode(buf, dec, t, if let Hint::Fsk(d) | Hint::FskWeak(d) = k { d } else { 0 }, index),
+            Engine::Fsk(e) => {
+                let d = match k {
+                    Hint::Fsk(d) => d as f64,
+                    Hint::FskWeak(d) => d as f64 / 2.0,
+                    _ => 0.0,
+                };
+                e.decode(buf, dec, t, d, index)
+            }
             Engine::Psk(e) => e.decode(buf, dec, t, index),
             Engine::Ofdm(e) => e.decode(buf, dec, t, if let Hint::Ofdm(fh) = k { fh } else { 0.0 }, index),
         }

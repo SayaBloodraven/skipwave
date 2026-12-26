@@ -18,8 +18,10 @@ const MIN_HITS: usize = 14;
 /// reaches 12 every half minute or so, too often to hand such a frame on undecoded.
 const WEAK_HITS: usize = 12;
 const FRACTIONS: [f64; 7] = [-0.375, -0.25, -0.125, 0.0, 0.125, 0.25, 0.375];
-/// Where a frame that did not decode is tried again, around the place its pilots gave.
-const NEAR_SAMPLES: [i64; 5] = [0, 6, -6, 12, -12];
+/// Where a frame that did not decode is tried again, around the place its pilots gave. The
+/// steps are close at first: KC0TAF's beacon, 2026-12-25 16:00Z, which VARA read, decoded only
+/// 1 to 3 samples before that place.
+const NEAR_SAMPLES: [i64; 9] = [0, 2, -2, 4, -4, 6, -6, 12, -12];
 const NEAR_BINS: [f64; 5] = [0.0, 0.125, -0.125, 0.25, -0.25];
 
 pub(crate) struct FskEngine {
@@ -40,10 +42,14 @@ pub(crate) struct FskEngine {
     fft: Arc<dyn Fft<f64>>,
     win: Window,
     energy: Track<Vec<f64>>,
+    /// The same, every bin half a bin higher: a frame that lies between two bins has its
+    /// pilots whole here. Kept only where weak frames are looked for.
+    energy_half: Track<Vec<f64>>,
     pub(crate) stft_next: i64,
     pub(crate) search_next: i64,
     hold: Hold<i64>,
     weak: Hold<i64>,
+    half: Hold<i64>,
 }
 
 impl FskEngine {
@@ -78,10 +84,12 @@ impl FskEngine {
             fft: FftPlanner::new().plan_fft_forward(sps),
             win: Window::new(sps),
             energy: Track::new(nrow * hop_rows as usize + 64 * hop_rows as usize),
+            energy_half: Track::new(nrow * hop_rows as usize + 64 * hop_rows as usize),
             stft_next: 0,
             search_next: 0,
             hold: Hold::new(4, (nrow as i64 - 2) * hop_rows),
             weak: Hold::new(hop_rows, hop_rows),
+            half: Hold::new(hop_rows, hop_rows),
         }
     }
 
@@ -103,24 +111,29 @@ impl FskEngine {
         seg.iter().map(|v| v.norm_sqr()).collect()
     }
 
-    fn stft(&mut self, buf: &Track<Complex64>) {
+    fn stft(&mut self, buf: &Track<Complex64>, half: bool) {
         let j_hi = (buf.end() - self.sps as i64).div_euclid(HOP);
         if j_hi < self.stft_next {
             return;
         }
         self.stft_next = self.stft_next.max((buf.base + HOP - 1).div_euclid(HOP));
-        let rows: Vec<Vec<f64>> = (self.stft_next..=j_hi)
-            .map(|j| self.win.at(buf, j * HOP, self.sps).iter().map(|v| v.norm_sqr()).collect())
-            .collect();
-        self.energy.append(self.stft_next, rows);
+        let mut rows = |up: f64| -> Vec<Vec<f64>> {
+            (self.stft_next..=j_hi)
+                .map(|j| self.win.tuned_up(buf, j * HOP, self.sps, up).iter().map(|v| v.norm_sqr()).collect())
+                .collect()
+        };
+        self.energy.append(self.stft_next, rows(0.0));
+        if half {
+            self.energy_half.append(self.stft_next, rows(0.5));
+        }
         self.stft_next = j_hi + 1;
     }
 
-    fn metric(&self, j: i64, d: i64) -> (f64, usize) {
+    fn metric(&self, energy: &Track<Vec<f64>>, j: i64, d: i64) -> (f64, usize) {
         let clip = |k: usize| (k as i64 + d).clamp(0, self.sps as i64 - 1) as usize;
         let (mut pe, mut ce, mut hits) = (0.0, 0.0, 0);
         for (n, &i) in self.pilot_rows.iter().enumerate() {
-            let row = self.energy.at(j + i as i64 * self.hop_rows);
+            let row = energy.at(j + i as i64 * self.hop_rows);
             let p = row[clip(self.pilot_bins[n])];
             let mut cmax = f64::NEG_INFINITY;
             for &k in &self.pilot_tones[n] {
@@ -137,7 +150,7 @@ impl FskEngine {
     }
 
     pub fn step(&mut self, ctx: &Ctx) -> Vec<Detection> {
-        self.stft(ctx.buf);
+        self.stft(ctx.buf, ctx.weak);
         let need = (self.nrow as i64 - 1) * self.hop_rows;
         let c_hi = self.energy.end() - 1 - need;
         let lo = self.search_next.max(self.energy.base);
@@ -150,7 +163,7 @@ impl FskEngine {
             let mut best: Option<(f64, i64)> = None;
             let mut weak: Option<(f64, i64)> = None;
             for d in -dmax..=dmax {
-                let (frac, hits) = self.metric(j, d);
+                let (frac, hits) = self.metric(&self.energy, j, d);
                 let kept = if hits >= MIN_HITS { &mut best } else { &mut weak };
                 if hits >= WEAK_HITS && kept.is_none_or(|b| frac > b.0) {
                     *kept = Some((frac, d));
@@ -163,7 +176,20 @@ impl FskEngine {
             // waits a symbol, for a place found above to be read first: the flank of a good
             // frame, a bin or a few milliseconds off, can decode too, its offset read wrong.
             if let Some((j, _, d)) = self.weak.offer(j, weak.filter(|_| ctx.weak)) {
-                out.push(Detection { record: self.record, t: j * HOP, hint: Hint::FskWeak(d) });
+                out.push(Detection { record: self.record, t: j * HOP, hint: Hint::FskWeak(2 * d) });
+            }
+            // And between the bins. `energy_half` starts where weak frames were first looked for.
+            let mut half: Option<(f64, i64)> = None;
+            if ctx.weak && j >= self.energy_half.base {
+                for d in -dmax..dmax {
+                    let (frac, hits) = self.metric(&self.energy_half, j, d);
+                    if hits >= WEAK_HITS && half.is_none_or(|b| frac > b.0) {
+                        half = Some((frac, d));
+                    }
+                }
+            }
+            if let Some((j, _, d)) = self.half.offer(j, half) {
+                out.push(Detection { record: self.record, t: j * HOP, hint: Hint::FskWeak(2 * d + 1) });
             }
         }
         self.search_next = c_hi + 1;
@@ -282,12 +308,13 @@ impl FskEngine {
         10.0 * snr::lg(median(&ratios)) + 10.0 * snr::lg(64.0 / self.sps as f64) - snr::FSK_K_DB
     }
 
-    pub fn decode(&self, buf: &Track<Complex64>, dec: &FrameDecoder, t0: i64, d: i64, index: usize) -> Option<Decoded> {
+    /// Reads the frame found at `t0`, `d` bins from the nominal frequency.
+    pub fn decode(&self, buf: &Track<Complex64>, dec: &FrameDecoder, t0: i64, d: f64, index: usize) -> Option<Decoded> {
         let refine = HOP;
         if t0 + self.span + refine > buf.end() || t0 - refine < buf.base {
             return None;
         }
-        let sh0 = d as f64 * self.binhz;
+        let sh0 = d * self.binhz;
         let ts: Vec<i64> = (t0 - refine + 1..t0 + refine).collect();
         let vals: Vec<f64> = ts.iter().map(|&t| self.pilot_frac(&self.rows_at(buf, t, sh0))).collect();
         let t = ts[argmax(&vals)];

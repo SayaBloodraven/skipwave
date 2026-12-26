@@ -40,6 +40,11 @@ const SPAN_KEEP3: i64 = 60 * S3;
 const VOTE_WINDOW3: i64 = 120 * S3;
 const REPEAT_WINDOW3: i64 = 60 * S3;
 const UNRESOLVED_KEEP3: i64 = 120 * S3;
+/// How long each side's frequency offset is remembered (see `Monitor::retune`).
+const OFFSET_KEEP3: i64 = 120 * S3;
+/// How far apart the two sides must be for theirs to be told apart. Nearer than that, the last
+/// one heard does for both, and is the fresher.
+const SIDES_APART_HZ: f64 = 5.0;
 const MAX_BLIND_KEYS: usize = 8;
 const SWEEP3: i64 = 10 * S3;
 pub const KEY_IDLE_S: f64 = 30.0 * 60.0;
@@ -229,6 +234,8 @@ pub struct Monitor {
     bc_ctrl: VecDeque<i64>,
     /// The latest transmission decoded, for the constellation display; taken by the caller.
     pub seen: Option<Seen>,
+    /// When (3 kHz samples) and how far off frequency each side of a link was last heard.
+    offsets: [Option<(i64, f64)>; 2],
 }
 
 /// A transmission's symbols, for the constellation display, drawn as soon as it is decoded.
@@ -417,6 +424,7 @@ impl Monitor {
             bc_frames: VecDeque::new(),
             bc_ctrl: VecDeque::new(),
             seen: None,
+            offsets: [None; 2],
         };
         for c in o.names.iter().chain(&o.calls) {
             let c = c.to_ascii_uppercase();
@@ -596,6 +604,19 @@ impl Monitor {
         }
         for det in found {
             self.accept_ctrl(det);
+        }
+    }
+
+    /// After a control frame from `sender` at `t3`, heard `hz` off frequency: a data frame next
+    /// is from the other side, so listen for it where that side was last heard. The receiver
+    /// follows whichever it heard last, and the two are rarely on quite the same frequency: a
+    /// slow frame of IZ8DSX's, 10 Hz up, was missed after N1AMD's "go ahead" at 0 Hz.
+    fn retune(&mut self, sender: Role, t3: i64, hz: f64) {
+        self.offsets[dir(Some(sender))] = Some((t3, hz));
+        if let Some((t, was)) = self.offsets[dir(Some(other(sender)))] {
+            if t3 - t < OFFSET_KEEP3 && (was - hz).abs() > SIDES_APART_HZ {
+                self.rx.afc_hz = was;
+            }
         }
     }
 
@@ -856,7 +877,12 @@ impl Monitor {
 
     fn on_event(&mut self, ev: Event) {
         match ev {
-            Event::Ctrl(c) => self.accept_ctrl(c.det),
+            Event::Ctrl(c) => {
+                if let Some(&(sender, _)) = self.tags.get(c.det.tag) {
+                    self.retune(sender, c.t_end48() / DEC, c.afc_hz);
+                }
+                self.accept_ctrl(c.det);
+            }
             Event::Frame(f) => self.mark(f.frame.t - 4 * SYM3, f.frame.t_end + SYM3),
             Event::Tx(t) => {
                 self.stats.tx += 1;
@@ -1111,7 +1137,24 @@ impl Monitor {
 
 #[cfg(test)]
 mod tests {
-    use super::Link;
+    use super::{Link, Monitor, MonitorOpts, OFFSET_KEEP3, Role};
+    use xara_phy::hf::level::Bandwidth;
+
+    /// IZ8DSX's link with N1AMD on 2026-12-25: one side 10 Hz up, the other on frequency.
+    #[test]
+    fn each_side_of_a_link_is_listened_for_on_its_own_frequency() {
+        let mut m = Monitor::new(Bandwidth::Hz500, &MonitorOpts::default());
+        let mut heard = |sender, t3, hz| {
+            m.rx.afc_hz = hz;
+            m.retune(sender, t3, hz);
+            m.rx.afc_hz
+        };
+        assert_eq!(heard(Role::Caller, 0, 10.0), 10.0, "nothing known of the other side yet");
+        assert_eq!(heard(Role::Answerer, 3000, 0.0), 10.0, "the caller's data is next");
+        assert_eq!(heard(Role::Caller, 6000, 10.5), 0.0, "the answerer's data is next");
+        assert_eq!(heard(Role::Answerer, 9000, 7.0), 7.0, "too near to tell apart");
+        assert_eq!(heard(Role::Caller, 9000 + OFFSET_KEEP3, 20.0), 20.0, "heard too long ago");
+    }
 
     /// Frames handed over out of order never give a link a negative length (a link once
     /// "ended (new connect) after -10.0 s").

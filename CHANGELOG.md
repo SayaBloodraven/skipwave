@@ -1,5 +1,22 @@
 # Changelog
 
+## Skipwave 1.4.19
+
+- a slow frame (levels 1 to 3) that fails to decode is tried again closer to
+  where it was found, 2 and 4 samples either side as well as 6 and 12.
+  KC0TAF's beacon on 2026-12-25, which VARA read, decoded only 1 to 3 samples
+  before that place, a window of about a millisecond, and every try missed it
+- an announced slow frame is also searched for half a bin up (12 Hz at level 1,
+  23 Hz at 2 and 3), where one that lies between two bins has its pilots
+  whole. In a test at the limit of hearing, 22 of 60 such frames are read,
+  where it was 2; on a bin it is 27
+- replayed over 97 hours of recordings on 40 and 20 m, this reads 16
+  broadcasts more than 1.4.18 and loses none
+- the traffic monitor remembers each side's frequency offset where a link's two
+  stations are more than 5 Hz apart, and listens for a data frame where its
+  sender was last heard. It followed whichever station it heard last, and
+  missed slow frames of the other
+
 ## Skipwave 1.4.18
 
 - an announced slow frame (levels 1 to 3: beacons and broadcasts) is read with

@@ -705,7 +705,7 @@ fn weak_frames_are_tried_around_where_they_were_found() {
         }
     }
     eprintln!("read {read} of 60, {second} on another try");
-    assert!(read >= 33 && second >= 4, "{read} read, {second} on another try");
+    assert!(read >= 38 && second >= 9, "{read} read, {second} on another try");
 }
 
 /// `x`, a slow frame's transmission, with `wrong` of its 24 pilots sent on another tone.
@@ -754,4 +754,34 @@ fn an_announced_frame_with_few_pilots_left_is_read() {
             assert!(got == expected, "{rec:?} weak_frames {weak_frames}, {wrong} pilots wrong: {} read", got.len());
         }
     }
+}
+
+/// An announced frame that lies half a bin from the nominal frequency is read about as often as
+/// one that lies on it, though its pilots are split between two bins.
+#[test]
+fn an_announced_weak_frame_between_two_bins_is_read() {
+    const TRIALS: usize = 60;
+    let bw = Bandwidth::Hz500;
+    let m = Modulator::new(bw);
+    let rec = Record::new(1).unwrap();
+    let read = |hz: f64| {
+        let mut rng = Rng::new(83);
+        (0..TRIALS)
+            .filter(|_| {
+                let frame = random_frame(&mut rng, bw.level(rec).frame_bytes() as usize);
+                let x = shift(&burst(&mut rng, &m, rec, &[&frame], 0.0), hz);
+                let x: Vec<f64> = x.iter().map(|v| v + NOISE * rng.gauss()).collect();
+                let mut rx = Receiver::new(bw, &[rec], 1, None);
+                rx.confirm_end = false;
+                rx.retry_failed = true;
+                rx.weak_frames = true;
+                decoded(&run(&mut rx, &x)).contains(&frame)
+            })
+            .count()
+    };
+    const NOISE: f64 = 2.4;
+    let (on, between) = (read(0.0), read(3000.0 / 128.0 / 2.0));
+    eprintln!("{on} on a bin, {between} between two, of {TRIALS}");
+    assert!(on < TRIALS, "too strong a signal to test anything");
+    assert!(between + 6 >= on, "{on} on a bin, {between} between two");
 }
