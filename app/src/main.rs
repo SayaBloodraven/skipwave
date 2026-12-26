@@ -224,6 +224,8 @@ struct App {
     wf_texture: Option<(u64, egui::TextureHandle)>,
     /// The monitor shows every frame, not only links, CQs and beacons
     monitor_all: bool,
+    /// The window's size and place as last saved while it was not minimized
+    window: Option<String>,
 }
 
 impl App {
@@ -259,7 +261,11 @@ impl App {
             feed,
             wf_texture: None,
             monitor_all: false,
+            window: cc.storage.and_then(|s| s.get_string(WINDOW_KEY)),
         };
+        if app.window.take_if(|w| !window_usable(w)).is_some() {
+            cc.egui_ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(WINDOW_SIZE.into()));
+        }
         app.refresh_devices();
         app.pick_default_devices();
         let s = app.settings.lock().unwrap_or_else(PoisonError::into_inner).clone();
@@ -1489,7 +1495,33 @@ fn clients_note(s: &Settings) -> String {
     )
 }
 
+/// Where eframe keeps the window's size and place.
+const WINDOW_KEY: &str = "window";
+/// The window's size the first time it opens.
+const WINDOW_SIZE: [f32; 2] = [740.0, 800.0];
+
+/// Whether a saved window is one to open again. Windows gives a minimized window no size and a
+/// place far off the screen, and eframe saves that like any other: closed while minimized (by
+/// VarAC's "Disconnect modem", say), Skipwave next opened 64 points square in a corner.
+fn window_usable(saved: &str) -> bool {
+    let Some((_, size)) = saved.split_once("inner_size_points:") else { return false };
+    let side = |axis: &str| -> Option<f32> {
+        let (_, v) = size.split_once(axis)?;
+        v.split([',', ')']).next()?.trim().parse().ok()
+    };
+    side("x:").zip(side("y:")).is_some_and(|(x, y)| x >= 200.0 && y >= 200.0)
+}
+
 impl eframe::App for App {
+    /// eframe has just saved the window as it is now; minimized, it is put back as it was.
+    fn save(&mut self, storage: &mut dyn eframe::Storage) {
+        match (storage.get_string(WINDOW_KEY), &self.window) {
+            (Some(now), _) if window_usable(&now) => self.window = Some(now),
+            (_, Some(before)) => storage.set_string(WINDOW_KEY, before.clone()),
+            _ => {}
+        }
+    }
+
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         lock(&self.modem).drain();
 
@@ -1601,7 +1633,7 @@ fn main() -> eframe::Result<()> {
             .with_title("Skipwave")
             .with_app_id("skipwave-app")
             // (the first time; after that, as it was left)
-            .with_inner_size([740.0, 800.0])
+            .with_inner_size(WINDOW_SIZE)
             .with_min_inner_size([620.0, 560.0])
             .with_icon(Arc::new(icon)),
         ..Default::default()
@@ -1613,6 +1645,22 @@ fn main() -> eframe::Result<()> {
 mod tests {
     use super::*;
     use std::time::Instant;
+
+    #[test]
+    fn a_minimized_window_is_not_kept() {
+        let saved = |x: f32, y: f32| {
+            format!(
+                "(inner_position_pixels:Some((x:8.0,y:31.0)),outer_position_pixels:Some((x:0.0,y:0.0)),\
+                 fullscreen:false,inner_size_points:Some((x:{x:?},y:{y:?})))"
+            )
+        };
+        assert!(window_usable(&saved(740.0, 800.0)));
+        assert!(window_usable(&saved(620.0, 560.0)));
+        assert!(!window_usable(&saved(0.0, 0.0)), "minimized");
+        assert!(!window_usable(&saved(64.0, 64.0)), "as it then opened");
+        assert!(!window_usable("(inner_size_points:None)"));
+        assert!(!window_usable(""));
+    }
 
     /// The gauges' figures stay clear of each other, from the narrowest window up.
     #[test]

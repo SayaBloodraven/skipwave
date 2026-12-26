@@ -1,5 +1,12 @@
 # Changelog
 
+## Skipwave 1.4.20
+
+- the app closed while minimized, as VarAC's "Disconnect modem" can leave it,
+  opens again at the size and place it had before. Windows gives a minimized
+  window no size, and that was saved: it came back 64 points square in a corner
+  of the screen. One already saved so opens at the usual size
+
 ## Skipwave 1.4.19
 
 - a slow frame (levels 1 to 3) that fails to decode is tried again closer to
