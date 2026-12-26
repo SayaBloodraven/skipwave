@@ -8,6 +8,9 @@ exactly as they use VARA.
   off frequency, and go straight back when it is done, as VARA's do.
 - The AFC reading holds for 5 seconds after a station is done, or goes straight
   to the next station if one comes in sooner.
+- If the sound device you chose isn't connected, Skipwave now says so and
+  doesn't start until it is back or you choose another. Before, it could
+  switch to a different output by itself.
 
 In 1.4.21
 ---------

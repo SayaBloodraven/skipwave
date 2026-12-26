@@ -7,6 +7,10 @@
   moment it is done. The web UI's lines do the same
 - the AFC reading stays up for 5 s after a station's last frame, in place of
   15 s, and goes to the next station as soon as that one is announced
+- the app no longer puts the first audio device in the list in place of a saved
+  one that is missing: a transmission could have gone to the speakers. It says
+  which device isn't connected and does not start until it is there or another
+  is chosen
 - a second Skipwave with its own web UI port no longer shows the first one's
   waterfall and readings in its window
 - telemetry: the status message has "following", whether a station is being

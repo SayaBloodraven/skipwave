@@ -65,6 +65,10 @@ impl Modem {
             self.status = format!("Port {} is already in use (is VARA or another modem running?)", s.port);
             return;
         }
+        if let Some(what) = devices_missing(s) {
+            self.status = what;
+            return;
+        }
         status::PORT.store(s.ui_port, std::sync::atomic::Ordering::Relaxed);
         let args = s.arguments();
         match xara_ffi::start(args) {
@@ -114,6 +118,29 @@ impl Modem {
             log_line(self, line);
         }
     }
+}
+
+/// What to say when a saved audio device isn't on this computer now; None when all are there, or
+/// when the devices can't be listed (the modem then says what is wrong).
+fn devices_missing(s: &Settings) -> Option<String> {
+    let names = |v: Vec<(String, String)>| v.into_iter().map(|(n, _)| n).collect::<Vec<_>>();
+    if s.uses_asio() {
+        let (devs, _) = xara::audio::list(xara::audio::Backend::Asio).ok()?;
+        return missing("ASIO device", &s.asio_device, &names(devs));
+    }
+    let (ins, outs) = xara::audio::list(settings::backend()).ok()?;
+    missing("audio out", &s.playback, &names(outs)).or_else(|| missing("audio in", &s.capture, &names(ins)))
+}
+
+/// Another device is never taken instead of a missing one: a transmission meant for the radio
+/// would go to the speakers or a stream, or the computer's own sounds on the air.
+fn missing(what: &str, name: &str, there: &[String]) -> Option<String> {
+    let low = name.to_lowercase();
+    // (part of a name will do, as it does for the modem)
+    let found = low.is_empty() || low == "default" || there.iter().any(|n| n.to_lowercase().contains(&low));
+    (!found).then(|| {
+        format!("Not started: the {what}, {name}, isn't connected. Plug it in, or choose another in Settings.")
+    })
 }
 
 type Shared = Arc<Mutex<Modem>>;
@@ -386,6 +413,7 @@ impl App {
         self.outputs.iter().filter(|(n, _)| radio || self.virtual_outs.contains(n)).cloned().collect()
     }
 
+    /// The first time only: a saved device that is missing stays chosen (see [`missing`]).
     fn pick_default_devices(&mut self) {
         let mut s = self.settings.lock().unwrap_or_else(PoisonError::into_inner);
         let outs = self.offered_outputs(s.radio);
@@ -400,7 +428,7 @@ impl App {
                 .or(self.inputs.first())
                 .map_or("default".into(), |(n, _)| n.clone());
         }
-        if s.playback.is_empty() || !outs.iter().any(|(n, _)| *n == s.playback) {
+        if s.playback.is_empty() {
             s.playback = outs.first().map(|(n, _)| n.clone()).unwrap_or_default();
         }
     }
@@ -423,7 +451,6 @@ impl App {
                     let color = if running { Color32::from_rgb(60, 180, 75) } else { Color32::GRAY };
                     let (rect, _) = ui.allocate_exact_size(egui::vec2(12.0, 12.0), egui::Sense::hover());
                     ui.painter().circle_filled(rect.center(), 6.0, color);
-                    ui.label(RichText::new(&status).size(15.0));
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         let label = if running { "Stop" } else { "Start" };
                         let ok = running || s.call_valid();
@@ -432,6 +459,10 @@ impl App {
                             let mut m = lock(&self.modem);
                             if running { m.stop() } else { m.start(&s) }
                         }
+                        // In what is left of the row: a long one wraps, clear of the button.
+                        ui.with_layout(egui::Layout::left_to_right(egui::Align::Min), |ui| {
+                            ui.add(egui::Label::new(RichText::new(&status).size(15.0)).wrap());
+                        });
                     });
                 });
                 if running {
@@ -1462,10 +1493,10 @@ fn combo(ui: &mut egui::Ui, id: &str, value: &mut String, choices: &[(&str, &str
 }
 
 fn device_combo(ui: &mut egui::Ui, id: &str, value: &mut String, choices: &[(String, String)], none: &str) {
-    let shown = choices
-        .iter()
-        .find(|(k, _)| k == value)
-        .map_or_else(|| if value.is_empty() { none.to_string() } else { value.clone() }, |(_, l)| l.clone());
+    let shown = choices.iter().find(|(k, _)| k == value).map_or_else(
+        || if value.is_empty() || value == "default" { none.to_string() } else { format!("{value} (not available)") },
+        |(_, l)| l.clone(),
+    );
     egui::ComboBox::from_id_salt(id).width(360.0).selected_text(shown).show_ui(ui, |ui| {
         for (k, l) in choices {
             ui.selectable_value(value, k.clone(), l);
@@ -1703,6 +1734,17 @@ mod tests {
             let (_, texts) = draw((125.0, 2875.0), Some(offset));
             assert!(rect.contains_rect(texts[0].1), "{offset}: {:?} leaves the waterfall", texts[0].1);
         }
+    }
+
+    #[test]
+    fn a_missing_device_is_named_and_not_replaced() {
+        let there = ["Speakers (Realtek)".to_string(), "Line (USB Audio CODEC)".to_string()];
+        for ok in ["Line (USB Audio CODEC)", "usb audio codec", "default", ""] {
+            assert_eq!(missing("audio out", ok, &there), None, "{ok:?}");
+        }
+        let said = missing("audio out", "Digirig", &there).expect("not noticed");
+        assert!(said.contains("audio out, Digirig, isn't connected"), "{said}");
+        assert!(missing("audio in", "Digirig", &[]).is_some());
     }
 
     #[test]
