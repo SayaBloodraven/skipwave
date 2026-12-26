@@ -1630,7 +1630,7 @@ fn main() -> eframe::Result<()> {
     let icon = window_icon(true);
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_title("Skipwave")
+            .with_title(concat!("Skipwave ", env!("CARGO_PKG_VERSION")))
             .with_app_id("skipwave-app")
             // (the first time; after that, as it was left)
             .with_inner_size(WINDOW_SIZE)

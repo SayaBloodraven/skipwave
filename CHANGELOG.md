@@ -1,5 +1,9 @@
 # Changelog
 
+## Skipwave 1.4.21
+
+- the app's title bar shows the version, "Skipwave 1.4.21"
+
 ## Skipwave 1.4.20
 
 - the app closed while minimized, as VarAC's "Disconnect modem" can leave it,

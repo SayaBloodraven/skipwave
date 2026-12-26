@@ -1,8 +1,13 @@
-What's new in Skipwave 1.4.20
+What's new in Skipwave 1.4.21
 =============================
 
 Skipwave is a free modem that VarAC, Winlink Express and Pat use
 exactly as they use VARA.
+
+- The title bar shows which version of Skipwave you are running.
+
+In 1.4.20
+---------
 
 - Skipwave's window no longer comes back tiny after it was closed while
   minimized.
