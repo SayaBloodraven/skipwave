@@ -279,6 +279,7 @@ class Waterfall {
     this.rowType = null;
     this.step = 0.5;
     this.passband = null;
+    this.offset = null;
     this.ptt = false;
     this.img = null;
     this.clock = 0;
@@ -326,6 +327,27 @@ class Waterfall {
     if (lo === null ? p === null : p && p[0] === lo && p[1] === hi) return;
     this.passband = lo === null ? null : [lo, hi];
     this.drawAxis();
+  }
+
+  // How far off frequency the station being received is, or null: the band's edges follow it.
+  setOffset(hz) {
+    if (hz === this.offset) return;
+    this.offset = hz;
+    this.placeBand();
+  }
+
+  placeBand() {
+    if (!this.span || !this.passband) return;
+    const [lo, hi] = this.passband, hz = this.offset || 0;
+    const live = $("wf-live");
+    if (!live) return;
+    live.classList.toggle("on", this.offset !== null);
+    live.style.left = `${(lo + hz) / this.span * 100}%`;
+    live.style.width = `${(hi - lo) / this.span * 100}%`;
+    if (this.offset !== null) {
+      live.firstElementChild.textContent = `${hz > 0 ? "+" : hz < 0 ? "\u2212" : ""}${Math.abs(hz).toFixed(1)} Hz`;
+      live.classList.toggle("inside", hi + hz > this.span * 0.85);
+    }
   }
 
   row(b) {
@@ -389,6 +411,7 @@ class Waterfall {
     } else {
       band.style.display = "none";
     }
+    this.placeBand();
     const step = this.span > 4000 ? 1000 : 500;
     g.font = "11px system-ui, sans-serif";
     g.fillStyle = css.getPropertyValue("--dim");

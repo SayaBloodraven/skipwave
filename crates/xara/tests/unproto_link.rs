@@ -428,7 +428,51 @@ fn shifted(x: &[f64], hz: f64) -> Vec<f64> {
         .collect()
 }
 
-/// Between links the AFC reading is how far off frequency the last broadcast was.
+/// Beacons that come one right after another: the reading and the lines go to each in turn as
+/// soon as it is announced, and a frame of the last one that is read late does not take them back.
+#[test]
+fn the_offset_goes_to_the_next_station_at_once() {
+    let (head, data) = broadcast_audio(b"20KEM63EHW4JBB      ");
+    let whole: Vec<f64> = head.iter().chain(&data).map(|v| 0.1 * v).collect();
+    let mut rng = air::Rng(9);
+    let mut out = vec![0.0; BLOCK];
+    for gap in [48_000, 14_400, 2_400] {
+        let mut st = Station::new(Config::new(Bandwidth::Hz500, "N1CALL"), Options::default());
+        st.set_kiss_rx(true);
+        let offsets = [14.0, -11.0, 18.0, -6.0];
+        let mut x = vec![0.0; 48_000];
+        let mut starts = Vec::new();
+        for hz in offsets {
+            starts.push(x.len());
+            x.extend(shifted(&whole, hz));
+            x.extend(vec![0.0; gap]);
+        }
+        x.extend(vec![0.0; 96_000]);
+        let x: Vec<f64> = x.iter().map(|v| v + 0.005 * rng.gauss()).collect();
+        let (mut got, mut seen) = (0, Vec::new());
+        for (i, c) in x.chunks_exact(BLOCK).enumerate() {
+            st.process(c, &mut out);
+            while let Some(r) = st.pop() {
+                got += usize::from(matches!(r, Report::Kiss(..)));
+            }
+            let link = st.link();
+            if link.following {
+                seen.push((i * BLOCK, link.afc_hz.expect("no offset")));
+            }
+        }
+        assert_eq!(got, offsets.len(), "gap {gap}");
+        for (k, hz) in offsets.iter().enumerate() {
+            // From just after its announcement to the end of its frame, only this station's.
+            let (from, to) = (starts[k] + head.len() + 9_600, starts[k] + whole.len() - 4_800);
+            let own: Vec<f64> = seen.iter().filter(|(t, _)| (from..to).contains(t)).map(|s| s.1).collect();
+            assert!(own.len() >= (to - from) / BLOCK - 1, "gap {gap}: {hz} Hz not followed throughout");
+            assert!(own.iter().all(|v| (v - hz).abs() < 3.0), "gap {gap}: {hz} Hz shown as {own:?}");
+        }
+    }
+}
+
+/// Between links the AFC reading is how far off frequency the broadcast being read is, from its
+/// announcement on, and a little longer; it is followed until its end and no further.
 #[test]
 fn the_offset_of_each_broadcast_is_shown() {
     let (head, data) = broadcast_audio(b"20KEM63EHW4JBB      ");
@@ -441,14 +485,23 @@ fn the_offset_of_each_broadcast_is_shown() {
     for hz in [12.0, -9.0, 0.0, 20.0] {
         let x = [vec![0.0; 96_000], shifted(&whole, hz), vec![0.0; 96_000]].concat();
         let x: Vec<f64> = x.iter().map(|v| v + 0.005 * rng.gauss()).collect();
-        let mut got = 0;
-        for c in x.chunks_exact(BLOCK) {
+        let end = x.len() - 96_000;
+        let (mut got, mut afc, mut shown) = (0, f64::NAN, (usize::MAX, 0));
+        for (i, c) in x.chunks_exact(BLOCK).enumerate() {
             st.process(c, &mut out);
             while let Some(r) = st.pop() {
                 got += usize::from(matches!(r, Report::Kiss(..)));
             }
+            let link = st.link();
+            afc = link.afc_hz.unwrap_or(afc);
+            if link.following {
+                // From its first moment, though the last station's reading was still up.
+                assert!((afc - hz).abs() < 3.0, "{hz} Hz off, followed at {afc}");
+                shown = (shown.0.min(i * BLOCK), i * BLOCK);
+            }
         }
-        let afc = st.link().afc_hz.expect("no offset");
+        assert!(shown.0 < 96_000 + head.len() + 24_000, "followed only from {}", shown.0);
+        assert!((end - 4800..end + 24_000).contains(&shown.1), "followed until {} for an end at {end}", shown.1);
         assert!(got == 1 && (afc - hz).abs() < 1.5, "{hz} Hz off: {got} read, shown as {afc}");
     }
 }

@@ -4,7 +4,7 @@ use xara_arq::hf::broadcast::{self, Broadcast, Plan};
 use xara_arq::hf::frames::ReplyFormat;
 use xara_arq::hf::session::{Config, CtrlIn, DataIn, FrameIn, Keys, Listen, Output, Session, State, Tx};
 use xara_arq::host::HostEvent;
-use xara_arq::time::Time;
+use xara_arq::time::{SECOND, Time};
 use xara_arq::{cq, kiss};
 use xara_host::command::Bw;
 use xara_phy::busy::Busy;
@@ -42,7 +42,9 @@ struct Unproto {
     marker: u8,
     reply: ReplyFormat,
     reply_fmt: Fmt,
-    /// How far off frequency the last broadcast was.
+    /// The slot of the station announced last, whose offset is shown.
+    shown: usize,
+    /// How far off frequency that station was.
     afc_hz: Option<f64>,
 }
 
@@ -82,12 +84,19 @@ impl Unproto {
             modm: Modulator::new(kiss::BW),
             busy: false,
             marker: 0,
+            shown: 0,
             reply: ReplyFormat::default(),
             reply_fmt: Fmt::F0,
             afc_hz: None,
         }
     }
 }
+
+/// How long the AFC reading stays up after a station's last frame.
+const AFC_HOLD: Time = 5 * SECOND;
+/// How long the partner is taken as still being received after a control frame: its offset is
+/// known only at the end, and would otherwise never be seen.
+const FOLLOW_HOLD: Time = SECOND / 2;
 
 pub struct Station {
     c: Common<Session>,
@@ -100,6 +109,10 @@ pub struct Station {
     cb: Option<Codebook>,
     tx_rnd: VbRnd,
     un: Unproto,
+    /// Until when the AFC reading stays up after what was last received, and until when that
+    /// counts as still being received.
+    afc_until: Time,
+    follow_until: Time,
 }
 
 impl Station {
@@ -117,6 +130,8 @@ impl Station {
             entries: Vec::new(),
             cb: None,
             tx_rnd: VbRnd::new(),
+            afc_until: 0,
+            follow_until: 0,
         };
         s.drain();
         s
@@ -246,7 +261,9 @@ impl Station {
         if let Some(slot) = slot {
             let df = c.afc_hz + d.df_hz;
             self.un.slots[slot].afc_hz = df;
+            self.un.shown = slot;
             self.un.afc_hz = Some(df);
+            self.afc_until = self.c.now + AFC_HOLD;
         }
         self.c.reports.push_back(Report::Trace(format!(
             "rx c{} f{} hits {} unproto{}",
@@ -263,8 +280,9 @@ impl Station {
     /// An event from the receiver of broadcast slot `slot`.
     fn on_unproto_event(&mut self, slot: usize, ev: Event) {
         if let Event::Tx(t) = ev {
-            if t.ok().contains(&true) {
+            if slot == self.un.shown && t.ok().contains(&true) {
                 self.un.afc_hz = Some(self.un.slots[slot].afc_hz);
+                self.afc_until = self.c.now + AFC_HOLD;
             }
             for f in t.frames.iter().filter(|f| f.frame.ok && !f.missing) {
                 let sn = f.frame.snr_avg_db.unwrap_or(f.frame.snr_db);
@@ -274,6 +292,24 @@ impl Station {
         }
         let now = self.c.now;
         self.drain_unproto(now);
+    }
+
+    /// Whether a station is being received whose frequency is known: from a broadcast's
+    /// announcement to its end, or the partner's turn to send.
+    fn following(&self) -> bool {
+        let coming = match self.c.session.state() {
+            State::Listen => self.un.bc.receiving(),
+            s => s == State::Receiving,
+        };
+        !self.c.tx.ptt() && (coming || self.c.now < self.follow_until)
+    }
+
+    /// How far off frequency the station being received is; kept up a little after its end.
+    fn afc(&self) -> Option<f64> {
+        if !self.following() && self.c.now >= self.afc_until {
+            return None;
+        }
+        if self.c.session.state() == State::Listen { self.un.afc_hz } else { Some(self.rx.afc_hz) }
     }
 
     /// Keeps the transmitter off until a broadcast is over, except from a caller waiting for
@@ -305,6 +341,17 @@ impl Station {
             return;
         };
         self.c.tx.hold(t_end + MIN_GAP);
+        // (between links the reading is the broadcasts')
+        if self.c.session.state() != State::Listen {
+            match &ev {
+                Event::Ctrl(_) => {
+                    self.afc_until = now + AFC_HOLD;
+                    self.follow_until = now + FOLLOW_HOLD;
+                }
+                Event::Tx(t) if t.ok().contains(&true) => self.afc_until = now + AFC_HOLD,
+                _ => {}
+            }
+        }
         match ev {
             Event::Ctrl(c) => {
                 let d = c.det;
@@ -539,7 +586,8 @@ impl Modem for Station {
             bw: s.bandwidth().hz().to_string(),
             passband: s.bandwidth().passband(),
             attempts: s.attempts(),
-            afc_hz: if s.state() == State::Listen { self.un.afc_hz } else { Some(self.rx.afc_hz) },
+            afc_hz: self.afc(),
+            following: self.following(),
         }
     }
 

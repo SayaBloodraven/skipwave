@@ -480,7 +480,8 @@ impl App {
         latest.as_ref().is_some_and(|(t, _)| t.elapsed() < Duration::from_secs(5))
     }
 
-    /// The waterfall, newest at the top, with the passband marked and a frequency scale.
+    /// The waterfall, newest at the top, with the passband marked, moved to where the station
+    /// being received is, and a frequency scale.
     fn waterfall(&mut self, ui: &mut egui::Ui) {
         let feed = self.feed.clone();
         let live = feed.lock().unwrap_or_else(PoisonError::into_inner);
@@ -529,13 +530,8 @@ impl App {
         }
         let x = |hz: f64| rect.left() + rect.width() * (hz / span).clamp(0.0, 1.0) as f32;
         let band = Color32::from_rgb(90, 160, 255);
-        if let Some((lo, hi)) = live.passband {
-            for hz in [lo, hi] {
-                p.line_segment(
-                    [egui::pos2(x(hz), rect.top()), egui::pos2(x(hz), rect.bottom())],
-                    (1.0, band.gamma_multiply(0.6)),
-                );
-            }
+        if let Some(pb) = live.passband {
+            band_lines(&p, rect, span, pb, live.offset);
         }
         if let Some(pos) = resp.hover_pos() {
             let hz = f64::from((pos.x - rect.left()) / rect.width()) * span;
@@ -1495,6 +1491,33 @@ fn clients_note(s: &Settings) -> String {
     )
 }
 
+/// The edges of the band received in, on the waterfall `rect` that shows 0 to `span` Hz. While
+/// a station is received they are green, `offset` Hz off, with the
+/// strip between them and the nominal edges shaded and the offset written beside them.
+fn band_lines(p: &egui::Painter, rect: egui::Rect, span: f64, (lo, hi): (f64, f64), offset: Option<f64>) {
+    let x = |hz: f64| rect.left() + rect.width() * (hz / span).clamp(0.0, 1.0) as f32;
+    let nominal = Color32::from_rgb(90, 160, 255).gamma_multiply(if offset.is_some() { 0.35 } else { 0.6 });
+    for hz in [lo, hi] {
+        p.vline(x(hz), rect.y_range(), (1.0, nominal));
+    }
+    let Some(offset) = offset else { return };
+    let green = Color32::from_rgb(80, 230, 120);
+    for hz in [lo, hi] {
+        let (a, b) = (x(hz), x(hz + offset));
+        let strip = egui::Rect::from_x_y_ranges(a.min(b)..=a.max(b), rect.y_range());
+        p.rect_filled(strip, 0.0, green.gamma_multiply(0.3));
+        p.vline(b, rect.y_range(), (2.0, green));
+    }
+    let text = p.layout_no_wrap(format!("{offset:+.1} Hz"), egui::FontId::monospace(12.0), green);
+    // Right of the band, or inside it where there is no room.
+    let right = x(hi + offset.max(0.0)) + 6.0;
+    let left =
+        if right + text.size().x + 4.0 <= rect.right() { right } else { x(hi + offset.min(0.0)) - 6.0 - text.size().x };
+    let at = egui::pos2(left, rect.bottom() - text.size().y - 4.0);
+    p.rect_filled(egui::Rect::from_min_size(at, text.size()).expand(2.0), 2.0, Color32::from_black_alpha(170));
+    p.galley(at, text, green);
+}
+
 /// Where eframe keeps the window's size and place.
 const WINDOW_KEY: &str = "window";
 /// The window's size the first time it opens.
@@ -1645,6 +1668,39 @@ fn main() -> eframe::Result<()> {
 mod tests {
     use super::*;
     use std::time::Instant;
+
+    /// The band's edges sit where the station is, with the offset written inside the waterfall.
+    #[test]
+    fn the_band_lines_follow_the_station() {
+        let rect = egui::Rect::from_min_size(egui::pos2(10.0, 0.0), egui::vec2(600.0, 170.0));
+        let draw = |pb: (f64, f64), offset: Option<f64>| {
+            let out = egui::Context::default().run(egui::RawInput::default(), |ctx| {
+                let p = ctx.layer_painter(egui::LayerId::background());
+                band_lines(&p, rect, 3000.0, pb, offset);
+            });
+            let (mut lines, mut texts) = (Vec::new(), Vec::new());
+            for s in out.shapes {
+                match s.shape {
+                    egui::Shape::LineSegment { points, stroke } => lines.push((stroke.width, points[0].x)),
+                    egui::Shape::Text(t) => texts.push((t.galley.text().to_string(), t.visual_bounding_rect())),
+                    _ => {}
+                }
+            }
+            (lines, texts)
+        };
+        // 0.2 points to a hertz.
+        let (lines, texts) = draw((1250.0, 1750.0), None);
+        assert_eq!((lines, texts.len()), (vec![(1.0, 260.0), (1.0, 360.0)], 0));
+        let (lines, texts) = draw((1250.0, 1750.0), Some(-57.0));
+        assert_eq!(lines.len(), 4, "the nominal edges stay");
+        assert!((lines[2].1 - 248.6).abs() < 0.01 && (lines[3].1 - 348.6).abs() < 0.01, "{lines:?}");
+        assert_eq!(texts[0].0, "-57.0 Hz");
+        assert!(texts[0].1.left() > 360.0);
+        for offset in [-100.0, 9.7, 100.0] {
+            let (_, texts) = draw((125.0, 2875.0), Some(offset));
+            assert!(rect.contains_rect(texts[0].1), "{offset}: {:?} leaves the waterfall", texts[0].1);
+        }
+    }
 
     #[test]
     fn a_minimized_window_is_not_kept() {

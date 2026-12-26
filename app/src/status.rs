@@ -127,6 +127,8 @@ pub struct Live {
     /// The audio span the waterfall shows (Hz) and the passband in it
     pub span: f64,
     pub passband: Option<(f64, f64)>,
+    /// How far off frequency the station being received is (Hz); None while none is
+    pub offset: Option<f64>,
     /// Coloured rows, newest first, and a count that moves with every row
     pub rows: VecDeque<Vec<[u8; 3]>>,
     pub rows_seen: u64,
@@ -176,6 +178,8 @@ impl Live {
                 self.ptt = v.get("ptt").and_then(serde_json::Value::as_bool).unwrap_or(false);
                 let pb = v.get("passband").and_then(|p| p.as_array());
                 self.passband = pb.and_then(|p| Some((p.first()?.as_f64()?, p.get(1)?.as_f64()?)));
+                let following = v.get("following").and_then(serde_json::Value::as_bool).unwrap_or(false);
+                self.offset = n("afc").filter(|_| following);
                 self.heard = v.get("heard").and_then(|h| h.as_array()).map(|list| {
                     list.iter()
                         .map(|h| Heard {
@@ -456,7 +460,15 @@ mod tests {
         let c = l.constellation.as_ref().unwrap();
         assert_eq!((c.shape.as_str(), c.points.as_slice()), ("grid", &[(100.0, -50.0), (0.0, 999.0)][..]));
         assert!(l.monitor[0].event && l.monitor[0].text == "CQ N1CALL");
-        assert_eq!(l.passband, Some((350.0, 2650.0)));
+        assert_eq!((l.passband, l.offset), (Some((350.0, 2650.0)), None));
+        for (afc, following, want) in [("9.7", true, Some(9.7)), ("9.7", false, None), ("null", true, None)] {
+            msg(&mut l, &format!(r#"{{"t":"status","ts":6,"afc":{afc},"following":{following},"heard":[]}}"#));
+            assert_eq!(l.offset, want, "afc {afc}, following {following}");
+        }
+        msg(
+            &mut l,
+            r##"{"t":"status","ts":6,"heard":[{"name":"N2CALL-9","kinds":["cq"],"first":2,"last":2,"count":1,"bw":"500"}]}"##,
+        );
         assert_eq!(l.heard.as_ref().unwrap()[0].name, "N2CALL-9");
         msg(&mut l, r#"{"t":"status","ts":7,"heard":null}"#);
         assert!(l.heard.is_none());

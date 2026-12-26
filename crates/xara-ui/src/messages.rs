@@ -96,6 +96,7 @@ pub(crate) fn status(s: &Snapshot) -> String {
         .int("attempts", u64::from(l.attempts))
         .int("retries", u64::from(s.retries))
         .opt2("afc", l.afc_hz)
+        .bool("following", l.following)
         .opt2("sn", s.sn)
         .opt_obj("bitrate", bitrate)
         .int("buffer", s.buffered as u64)
@@ -214,7 +215,7 @@ mod tests {
         s.rx.feed(&[0.5; 4]);
         assert_eq!(
             status(&s),
-            r#"{"t":"status","ts":1.5,"rx":{"rms":-6.02,"peak":-6.02,"clip":0},"tx":{"rms":-120,"peak":-120,"clip":0},"ptt":true,"busy":false,"tuning":false,"tune_left":0,"drive":0,"state":"Receiving","level":7,"peer":"N1CALL","bw":"2300","passband":[350,2650],"attempts":0,"retries":0,"afc":null,"sn":11.25,"bitrate":{"level":7,"bps":2412,"tx":false},"buffer":0,"calls":["N0CALL"],"dropped":0,"modulation":null,"heard":null}"#
+            r#"{"t":"status","ts":1.5,"rx":{"rms":-6.02,"peak":-6.02,"clip":0},"tx":{"rms":-120,"peak":-120,"clip":0},"ptt":true,"busy":false,"tuning":false,"tune_left":0,"drive":0,"state":"Receiving","level":7,"peer":"N1CALL","bw":"2300","passband":[350,2650],"attempts":0,"retries":0,"afc":null,"following":false,"sn":11.25,"bitrate":{"level":7,"bps":2412,"tx":false},"buffer":0,"calls":["N0CALL"],"dropped":0,"modulation":null,"heard":null}"#
         );
     }
 

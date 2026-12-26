@@ -38,7 +38,7 @@ fn connect_seen_through_feed() {
     assert!(events(&f[0]).contains(&Event::Host(Response::Ok)));
 
     a.send("CONNECT XX0A XX0B");
-    let (mut keyed, mut heard, mut calling) = (false, false, false);
+    let (mut keyed, mut heard, mut calling, mut afc) = (false, false, false, false);
     let want = "CONNECTED XX0A XX0B 500";
     let (al, bl) = (a.lines.clone(), b.lines.clone());
     let up = |l: &common::Lines| l.lock().unwrap().iter().any(|l| l == want);
@@ -48,14 +48,15 @@ fn connect_seen_through_feed() {
         let (sa, sb) = (f[0].take(), f[1].take());
         keyed |= sa.ptt && sa.tx.peak_dbfs() > -20.0;
         heard |= sb.rx.rms_dbfs() > -40.0;
+        afc |= sb.link.afc_hz.is_some_and(|f| f.abs() < 1.0);
         calling |= sa.link.state == "Calling" && sa.link.peer == "XX0B" && sa.link.attempts >= 1;
     }
-    assert!(keyed && heard && calling);
+    assert!(keyed && heard && calling && afc);
     lab.run_until(2.0, |_| false);
     let (sa, sb) = (f[0].peek(), f[1].peek());
     assert_eq!((sa.link.peer.as_str(), sb.link.peer.as_str()), ("XX0B", "XX0A"));
     assert_ne!(sb.link.state, "Listen");
-    assert!(sb.sn.is_some() && sb.link.afc_hz.is_some_and(f64::is_finite));
+    assert!(sb.sn.is_some());
     assert!(sa.bitrate.is_some_and(|b| b.bps > 0));
 
     let ea = events(&f[0]);
@@ -87,9 +88,11 @@ fn the_speed_of_a_broadcast_settles() {
     let heard = |_: &Lab| f[1].peek().bitrate.is_some();
     assert!(lab.run_until(15.0, heard), "{:?}", b.since(0));
     assert_eq!(f[1].peek().link.state, "Listen");
+    // The offset shows while the station is heard, and goes when it is done.
+    assert!(lab.run_until(2.0, |_| f[1].peek().link.afc_hz.is_some_and(|f| f.abs() < 1.0)));
     lab.run_until(12.0, |_| false);
     assert!(f[1].peek().bitrate.is_some_and(|b| b.level == 1 && !b.tx));
-    assert!(f[1].peek().link.afc_hz.is_some_and(|f| f.abs() < 1.0));
+    assert_eq!(f[1].peek().link.afc_hz, None);
     lab.run_until(5.0, |_| false);
     assert!(f[1].peek().bitrate.is_none() && f[1].peek().sn.is_some());
     assert_eq!(f[1].peek().link.afc_hz, None);

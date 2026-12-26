@@ -178,6 +178,7 @@ function status(s) {
 
   wf.ptt = s.ptt;
   wf.setPassband(s.passband[0], s.passband[1]);
+  wf.setOffset(s.following ? s.afc : null);
   if (control) controls(s);
   $("ptt").classList.toggle("on", s.ptt);
   $("busy").classList.toggle("on", s.busy);

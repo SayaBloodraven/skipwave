@@ -1,8 +1,16 @@
-What's new in Skipwave 1.4.21
+What's new in Skipwave 1.5.0
 =============================
 
 Skipwave is a free modem that VarAC, Winlink Express and Pat use
 exactly as they use VARA.
+
+- The lines on the waterfall now move to the station being received when it is
+  off frequency, and go straight back when it is done, as VARA's do.
+- The AFC reading holds for 5 seconds after a station is done, or goes straight
+  to the next station if one comes in sooner.
+
+In 1.4.21
+---------
 
 - The title bar shows which version of Skipwave you are running.
 

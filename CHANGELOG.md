@@ -1,5 +1,15 @@
 # Changelog
 
+## Skipwave 1.5.0
+
+- the waterfall's band lines move to the station being received, as VARA's do:
+  green, with its offset beside them and the usual place left dim, and back the
+  moment it is done. The web UI's lines do the same
+- the AFC reading stays up for 5 s after a station's last frame, in place of
+  15 s, and goes to the next station as soon as that one is announced
+- telemetry: the status message has "following", whether a station is being
+  received at the "afc" offset now
+
 ## Skipwave 1.4.21
 
 - the app's title bar shows the version, "Skipwave 1.4.21"

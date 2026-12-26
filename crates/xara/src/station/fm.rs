@@ -444,6 +444,7 @@ impl Modem for Station {
             passband: passband(s.bandwidth()),
             attempts: s.attempts(),
             afc_hz: None,
+            following: false,
         }
     }
 

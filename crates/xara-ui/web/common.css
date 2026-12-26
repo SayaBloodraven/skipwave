@@ -142,6 +142,16 @@ canvas { display: block; width: 100%; }
   position: absolute; top: 0; bottom: 0; display: none; pointer-events: none;
   border-left: 1px dashed var(--band); border-right: 1px dashed var(--band);
 }
+.live-band {
+  position: absolute; top: 0; bottom: 0; pointer-events: none; opacity: 0;
+  border-left: 2px solid #50e678; border-right: 2px solid #50e678;
+}
+.live-band.on { opacity: 1; }
+.live-band span {
+  position: absolute; bottom: 4px; left: calc(100% + 6px); padding: 0 3px; border-radius: 2px;
+  white-space: nowrap; font: 12px var(--mono); color: #50e678; background: rgba(0, 0, 0, .65);
+}
+.live-band.inside span { left: auto; right: 6px; }
 #wf-axis { height: 22px; }
 .wf.off .wf-wrap, .wf.off #wf-axis { opacity: .35; }
 @media (max-width: 760px) { #wf { height: 150px; } }

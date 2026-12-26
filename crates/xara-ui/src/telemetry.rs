@@ -60,6 +60,8 @@ pub struct Link {
     pub passband: (f64, f64),
     pub attempts: u32,
     pub afc_hz: Option<f64>,
+    /// A station is being received at that offset now
+    pub following: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

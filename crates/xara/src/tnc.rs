@@ -332,16 +332,13 @@ impl<M: Modem> Tnc<M> {
 
     fn publish(&self, input: &[f64], output: &[f64]) {
         let Some(t) = &self.telemetry else { return };
-        let mut link = self.station.link();
+        let link = self.station.link();
         let (now, ptt, busy) = (self.station.now(), self.keyed && !self.forced_off, self.busy);
         let (tuning, drive_db) = (self.station.tuning(), self.station.options().drive_db);
         let tune_left = self.tune.map_or(0.0, |(_, u)| secs(u.saturating_sub(now)));
         let cfg = self.station.config();
         let (retries, buffered) = (cfg.host().retries, self.station.buffered());
         let settled = self.station.idle() && now > self.speed_at.get() + SPEED_HOLD;
-        if settled {
-            link.afc_hz = None;
-        }
         t.audio(input);
         t.update(|s| {
             if settled {
