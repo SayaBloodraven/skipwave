@@ -240,6 +240,10 @@ impl App {
         let status: Latest = Arc::new(Mutex::new(None));
         let feed: Feed = Arc::new(Mutex::new(status::Live::default()));
         {
+            // The port first: the reader stays with the modem it finds, and at the default port
+            // that can be another Skipwave.
+            let port = settings.lock().unwrap_or_else(PoisonError::into_inner).ui_port;
+            status::PORT.store(port, std::sync::atomic::Ordering::Relaxed);
             let ctx = cc.egui_ctx.clone();
             status::spawn(status.clone(), feed.clone(), move || ctx.request_repaint());
         }
@@ -269,7 +273,6 @@ impl App {
         app.refresh_devices();
         app.pick_default_devices();
         let s = app.settings.lock().unwrap_or_else(PoisonError::into_inner).clone();
-        status::PORT.store(s.ui_port, std::sync::atomic::Ordering::Relaxed);
         if !s.call_valid() {
             app.tab = Tab::Settings; // first run: nothing to start until there is a call sign
         }
