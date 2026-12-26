@@ -7,8 +7,7 @@ exactly as they use VARA.
 - The lines on the waterfall now bend to a station that is off frequency and go
   straight back when it is done, as VARA's do. The bend scrolls down beside the
   station, with how far off it was.
-- The AFC reading holds for 5 seconds after a station is done, or goes straight
-  to the next station if one comes in sooner.
+- The AFC needle drops as soon as a station is done, as VARA's does.
 - If the sound device you chose isn't connected, Skipwave now says so and
   doesn't start until it is back or you choose another. Before, it could
   switch to a different output by itself.

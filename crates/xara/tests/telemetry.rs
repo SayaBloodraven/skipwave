@@ -38,7 +38,7 @@ fn connect_seen_through_feed() {
     assert!(events(&f[0]).contains(&Event::Host(Response::Ok)));
 
     a.send("CONNECT XX0A XX0B");
-    let (mut keyed, mut heard, mut calling, mut afc) = (false, false, false, false);
+    let (mut keyed, mut heard, mut calling) = (false, false, false);
     let want = "CONNECTED XX0A XX0B 500";
     let (al, bl) = (a.lines.clone(), b.lines.clone());
     let up = |l: &common::Lines| l.lock().unwrap().iter().any(|l| l == want);
@@ -48,10 +48,12 @@ fn connect_seen_through_feed() {
         let (sa, sb) = (f[0].take(), f[1].take());
         keyed |= sa.ptt && sa.tx.peak_dbfs() > -20.0;
         heard |= sb.rx.rms_dbfs() > -40.0;
-        afc |= sb.link.afc_hz.is_some_and(|f| f.abs() < 1.0);
         calling |= sa.link.state == "Calling" && sa.link.peer == "XX0B" && sa.link.attempts >= 1;
     }
-    assert!(keyed && heard && calling && afc);
+    assert!(keyed && heard && calling);
+    // The caller's offset shows while it has the turn to send.
+    let afc = |_: &Lab| f[1].peek().link.afc_hz.is_some_and(|f| f.abs() < 1.0);
+    assert!(lab.run_until(2.0, afc));
     lab.run_until(2.0, |_| false);
     let (sa, sb) = (f[0].peek(), f[1].peek());
     assert_eq!((sa.link.peer.as_str(), sb.link.peer.as_str()), ("XX0B", "XX0A"));

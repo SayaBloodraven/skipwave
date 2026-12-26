@@ -472,7 +472,7 @@ fn the_offset_goes_to_the_next_station_at_once() {
 }
 
 /// Between links the AFC reading is how far off frequency the broadcast being read is, from its
-/// announcement on, and a little longer; it is followed until its end and no further.
+/// announcement to its end and no further.
 #[test]
 fn the_offset_of_each_broadcast_is_shown() {
     let (head, data) = broadcast_audio(b"20KEM63EHW4JBB      ");
@@ -494,8 +494,8 @@ fn the_offset_of_each_broadcast_is_shown() {
             }
             let link = st.link();
             afc = link.afc_hz.unwrap_or(afc);
+            assert_eq!(link.following, link.afc_hz.is_some());
             if link.following {
-                // From its first moment, though the last station's reading was still up.
                 assert!((afc - hz).abs() < 3.0, "{hz} Hz off, followed at {afc}");
                 shown = (shown.0.min(i * BLOCK), i * BLOCK);
             }
