@@ -26,12 +26,13 @@ mod desktop {
 }
 
 use std::collections::VecDeque;
+use std::ops::RangeInclusive;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use eframe::egui::{self, Color32, RichText};
 use settings::{MODES, PTTS, Settings};
-use status::{Feed, Latest};
+use status::{Feed, Latest, Mark};
 
 const LOG_LINES: usize = 5000;
 const RECEIVED_LIMIT: usize = 500_000;
@@ -564,9 +565,7 @@ impl App {
         }
         let x = |hz: f64| rect.left() + rect.width() * (hz / span).clamp(0.0, 1.0) as f32;
         let band = Color32::from_rgb(90, 160, 255);
-        if let Some(pb) = live.passband {
-            band_lines(&p, rect, span, pb, live.offset);
-        }
+        band_lines(&p, rect, span, &live.marks, Mark { offset: None, ..live.mark() });
         if let Some(pos) = resp.hover_pos() {
             let hz = f64::from((pos.x - rect.left()) / rect.width()) * span;
             p.line_segment(
@@ -1525,31 +1524,59 @@ fn clients_note(s: &Settings) -> String {
     )
 }
 
-/// The edges of the band received in, on the waterfall `rect` that shows 0 to `span` Hz. While
-/// a station is received they are green, `offset` Hz off, with the
-/// strip between them and the nominal edges shaded and the offset written beside them.
-fn band_lines(p: &egui::Painter, rect: egui::Rect, span: f64, (lo, hi): (f64, f64), offset: Option<f64>) {
+/// The edges of the band received in, down the waterfall `rect` that shows 0 to `span` Hz: beside
+/// each row where they were as it came, so they bend to a station off frequency and the bend
+/// scrolls away with it, as VARA draws them. `empty` stands in for the rows not filled yet.
+fn band_lines(p: &egui::Painter, rect: egui::Rect, span: f64, marks: &VecDeque<Mark>, empty: Mark) {
     let x = |hz: f64| rect.left() + rect.width() * (hz / span).clamp(0.0, 1.0) as f32;
-    let nominal = Color32::from_rgb(90, 160, 255).gamma_multiply(if offset.is_some() { 0.35 } else { 0.6 });
-    for hz in [lo, hi] {
-        p.vline(x(hz), rect.y_range(), (1.0, nominal));
+    let y = |row: usize| rect.top() + rect.height() * row as f32 / status::WF_ROWS as f32;
+    let mark = |row: usize| marks.get(row).copied().unwrap_or(empty);
+    let mut from = 0;
+    let mut above: Option<Mark> = None;
+    while from < status::WF_ROWS {
+        let m = mark(from);
+        let to = (from + 1..status::WF_ROWS).find(|r| mark(*r) != m).unwrap_or(status::WF_ROWS);
+        let ys = y(from)..=y(to);
+        let off = m.offset.unwrap_or(0.0);
+        let green = Color32::from_rgb(80, 230, 120);
+        let stroke = match m.offset {
+            Some(_) => egui::Stroke::new(2.0_f32, green),
+            None => egui::Stroke::new(1.0_f32, Color32::from_rgb(90, 160, 255).gamma_multiply(0.6)),
+        };
+        if let Some((lo, hi)) = m.band {
+            for hz in [lo, hi] {
+                p.vline(x(hz + off), ys.clone(), stroke);
+            }
+            // Joined to the lines above, where it is the same band.
+            if let Some(a) = above.filter(|a| a.band == m.band) {
+                for hz in [lo, hi] {
+                    let step = [egui::pos2(x(hz + a.offset.unwrap_or(0.0)), y(from)), egui::pos2(x(hz + off), y(from))];
+                    p.line_segment(step, stroke);
+                }
+            }
+            if m.offset.is_some() {
+                offset_label(p, rect, ys, x(lo + off), x(hi + off), off, green);
+            }
+        }
+        above = Some(m);
+        from = to;
     }
-    let Some(offset) = offset else { return };
-    let green = Color32::from_rgb(80, 230, 120);
-    for hz in [lo, hi] {
-        let (a, b) = (x(hz), x(hz + offset));
-        let strip = egui::Rect::from_x_y_ranges(a.min(b)..=a.max(b), rect.y_range());
-        p.rect_filled(strip, 0.0, green.gamma_multiply(0.3));
-        p.vline(b, rect.y_range(), (2.0, green));
+}
+
+/// The offset beside a station's lines, right of the band or inside it where there is no room;
+/// left out while its rows are too few to hold it.
+fn offset_label(p: &egui::Painter, rect: egui::Rect, ys: RangeInclusive<f32>, lo: f32, hi: f32, off: f64, c: Color32) {
+    let text = p.layout_no_wrap(format!("{off:+.1} Hz"), egui::FontId::monospace(12.0), c);
+    let (top, bottom) = (*ys.start(), *ys.end());
+    if bottom - top < text.size().y {
+        return;
     }
-    let text = p.layout_no_wrap(format!("{offset:+.1} Hz"), egui::FontId::monospace(12.0), green);
-    // Right of the band, or inside it where there is no room.
-    let right = x(hi + offset.max(0.0)) + 6.0;
+    let right = hi + 6.0;
     let left =
-        if right + text.size().x + 4.0 <= rect.right() { right } else { x(hi + offset.min(0.0)) - 6.0 - text.size().x };
-    let at = egui::pos2(left, rect.bottom() - text.size().y - 4.0);
+        if right + text.size().x + 4.0 <= rect.right() { right } else { (hi - 6.0 - text.size().x).max(lo + 4.0) };
+    let at = egui::pos2(left, (top + bottom - text.size().y) / 2.0);
     p.rect_filled(egui::Rect::from_min_size(at, text.size()).expand(2.0), 2.0, Color32::from_black_alpha(170));
-    p.galley(at, text, green);
+    p.galley(at, text, c);
 }
 
 /// Where eframe keeps the window's size and place.
@@ -1703,35 +1730,42 @@ mod tests {
     use super::*;
     use std::time::Instant;
 
-    /// The band's edges sit where the station is, with the offset written inside the waterfall.
+    /// The band's edges bend where a station was off frequency, and are back above and below it.
     #[test]
-    fn the_band_lines_follow_the_station() {
-        let rect = egui::Rect::from_min_size(egui::pos2(10.0, 0.0), egui::vec2(600.0, 170.0));
-        let draw = |pb: (f64, f64), offset: Option<f64>| {
+    fn the_band_lines_bend_beside_the_station() {
+        let rect = egui::Rect::from_min_size(egui::pos2(10.0, 0.0), egui::vec2(600.0, status::WF_ROWS as f32));
+        let draw = |marks: &VecDeque<Mark>, now: Mark| {
             let out = egui::Context::default().run(egui::RawInput::default(), |ctx| {
-                let p = ctx.layer_painter(egui::LayerId::background());
-                band_lines(&p, rect, 3000.0, pb, offset);
+                band_lines(&ctx.layer_painter(egui::LayerId::background()), rect, 3000.0, marks, now);
             });
             let (mut lines, mut texts) = (Vec::new(), Vec::new());
             for s in out.shapes {
                 match s.shape {
-                    egui::Shape::LineSegment { points, stroke } => lines.push((stroke.width, points[0].x)),
+                    egui::Shape::LineSegment { points: [a, b], .. } if a.x == b.x => lines.push((a.x, a.y, b.y)),
                     egui::Shape::Text(t) => texts.push((t.galley.text().to_string(), t.visual_bounding_rect())),
                     _ => {}
                 }
             }
             (lines, texts)
         };
-        // 0.2 points to a hertz.
-        let (lines, texts) = draw((1250.0, 1750.0), None);
-        assert_eq!((lines, texts.len()), (vec![(1.0, 260.0), (1.0, 360.0)], 0));
-        let (lines, texts) = draw((1250.0, 1750.0), Some(-57.0));
-        assert_eq!(lines.len(), 4, "the nominal edges stay");
-        assert!((lines[2].1 - 248.6).abs() < 0.01 && (lines[3].1 - 348.6).abs() < 0.01, "{lines:?}");
-        assert_eq!(texts[0].0, "-57.0 Hz");
-        assert!(texts[0].1.left() > 360.0);
+        // 0.2 points to a hertz, a point to a row.
+        let idle = Mark { band: Some((1250.0, 1750.0)), offset: None };
+        let end = status::WF_ROWS as f32;
+        assert_eq!(draw(&VecDeque::new(), idle).0, [(260.0, 0.0, end), (360.0, 0.0, end)]);
+        // The newest 30 rows after the station, 40 rows of it, then what came before.
+        let mut marks: VecDeque<Mark> = VecDeque::new();
+        marks.extend([idle; 30]);
+        marks.extend([Mark { offset: Some(-50.0), ..idle }; 40]);
+        let (lines, texts) = draw(&marks, idle);
+        let want = [(260.0, 0.0, 30.0), (360.0, 0.0, 30.0), (250.0, 30.0, 70.0), (350.0, 30.0, 70.0)];
+        assert_eq!(lines[..4], want);
+        assert_eq!(lines[4..], [(260.0, 70.0, end), (360.0, 70.0, end)]);
+        assert_eq!(texts.len(), 1);
+        assert_eq!(texts[0].0, "-50.0 Hz");
+        assert!(texts[0].1.left() > 350.0 && texts[0].1.top() >= 30.0 && texts[0].1.bottom() <= 70.0);
         for offset in [-100.0, 9.7, 100.0] {
-            let (_, texts) = draw((125.0, 2875.0), Some(offset));
+            let m = Mark { band: Some((125.0, 2875.0)), offset: Some(offset) };
+            let (_, texts) = draw(&VecDeque::from([m; 40]), idle);
             assert!(rect.contains_rect(texts[0].1), "{offset}: {:?} leaves the waterfall", texts[0].1);
         }
     }

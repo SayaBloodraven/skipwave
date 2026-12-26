@@ -280,6 +280,7 @@ class Waterfall {
     this.step = 0.5;
     this.passband = null;
     this.offset = null;
+    this.drawn = false;
     this.ptt = false;
     this.img = null;
     this.clock = 0;
@@ -329,24 +330,36 @@ class Waterfall {
     this.drawAxis();
   }
 
-  // How far off frequency the station being received is, or null: the band's edges follow it.
+  // How far off frequency the station being received is, or null. From the first call on, the
+  // band's edges are drawn into the rows as they come: they bend to a station off frequency, and
+  // the bend scrolls away with it. The overlay's lines are left for the part not filled yet.
   setOffset(hz) {
-    if (hz === this.offset) return;
+    this.drawn = true;
     this.offset = hz;
     this.placeBand();
   }
 
   placeBand() {
-    if (!this.span || !this.passband) return;
+    if (!this.span || !this.passband || !this.drawn) return;
     const [lo, hi] = this.passband, hz = this.offset || 0;
+    $("wf-band").style.top = `${this.stamps.length / this.canvas.height * 100}%`;
     const live = $("wf-live");
-    if (!live) return;
     live.classList.toggle("on", this.offset !== null);
     live.style.left = `${(lo + hz) / this.span * 100}%`;
     live.style.width = `${(hi - lo) / this.span * 100}%`;
     if (this.offset !== null) {
       live.firstElementChild.textContent = `${hz > 0 ? "+" : hz < 0 ? "\u2212" : ""}${Math.abs(hz).toFixed(1)} Hz`;
       live.classList.toggle("inside", hi + hz > this.span * 0.85);
+    }
+  }
+
+  // The band's edges in the row `d` of `n` bins.
+  drawEdges(d, n) {
+    if (!this.drawn || !this.passband) return;
+    const colour = this.offset === null ? [90, 160, 255, 255] : [80, 230, 120, 255];
+    for (const hz of this.passband) {
+      const i = Math.round((hz + (this.offset || 0)) / this.span * n);
+      if (i >= 0 && i < n) d.set(colour, i * 4);
     }
   }
 
@@ -369,12 +382,14 @@ class Waterfall {
       d[i * 4 + 2] = PALETTE[k + 2];
       d[i * 4 + 3] = 255;
     }
+    this.drawEdges(d, n);
     if (this.ptt) {
       for (let i = 0; i < 4; i++) d.set([255, 40, 40, 255], i * 4);
     }
     g.putImageData(this.img, 0, 0);
     this.stamps.unshift(this.clock);
     if (this.stamps.length > c.height) this.stamps.length = c.height;
+    this.placeBand();
   }
 
   mark(ts, loHz, hiHz, color) {

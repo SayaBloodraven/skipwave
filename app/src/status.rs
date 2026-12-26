@@ -117,6 +117,13 @@ pub struct MonitorLine {
     pub event: bool,
 }
 
+/// The edges of the band received in (Hz), and how far off them the station being received is.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Mark {
+    pub band: Option<(f64, f64)>,
+    pub offset: Option<f64>,
+}
+
 #[derive(Default)]
 pub struct Live {
     /// The modem's clock (s) at the last status
@@ -131,6 +138,8 @@ pub struct Live {
     pub offset: Option<f64>,
     /// Coloured rows, newest first, and a count that moves with every row
     pub rows: VecDeque<Vec<[u8; 3]>>,
+    /// Where the band was as each row came
+    pub marks: VecDeque<Mark>,
     pub rows_seen: u64,
     pub sn: VecDeque<(f64, f64)>,
     pub constellation: Option<Constellation>,
@@ -171,6 +180,7 @@ impl Live {
                 self.span = n("span").unwrap_or(self.span);
                 self.step = n("step").unwrap_or(0.5);
                 self.rows.clear();
+                self.marks.clear();
             }
             "status" => {
                 self.now = n("ts").unwrap_or(self.now);
@@ -240,6 +250,11 @@ impl Live {
 
     /// One binary message: a waterfall row of levels (`step` dB each), coloured as the web
     /// UI colours it: from 6 dB under the noise level the modem sends with the row, over 50 dB.
+    /// Where the band is now.
+    pub fn mark(&self) -> Mark {
+        Mark { band: self.passband, offset: self.offset }
+    }
+
     fn row(&mut self, b: &[u8]) {
         if b.len() < 4 || Some(b[0]) != self.row_type {
             return;
@@ -261,6 +276,8 @@ impl Live {
         }
         self.rows.push_front(row);
         self.rows.truncate(WF_ROWS);
+        self.marks.push_front(self.mark());
+        self.marks.truncate(WF_ROWS);
         self.rows_seen += 1;
     }
 }
@@ -442,7 +459,7 @@ mod tests {
         msg(&mut l, r#"{"t":"hello","span":3000}"#);
         msg(&mut l, r#"{"t":"waterfall","row":1,"span":3000,"bins":4,"floor":-120,"step":0.5,"rate":10}"#);
         l.row(&[1, 10, 4, 0, 10, 10, 10, 200]);
-        assert_eq!((l.rows.len(), l.rows[0].len(), l.rows_seen), (1, 4, 1));
+        assert_eq!((l.rows.len(), l.rows[0].len(), l.rows_seen, l.marks.len()), (1, 4, 1, 1));
         assert_eq!(l.rows[0][3], [255, 255, 255]);
         l.row(&[2, 0, 1, 0, 9]);
         assert_eq!(l.rows.len(), 1, "another row type is not the waterfall");
