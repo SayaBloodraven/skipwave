@@ -129,7 +129,7 @@ fn monitor_serves_a_read_only_page_and_keeps_it_after_the_input() {
 
     let mut page = String::new();
     open(port, "/").read_to_string(&mut page).unwrap();
-    assert!(page.contains("<title>xara monitor</title>") && page.contains("common.js"), "{page}");
+    assert!(page.contains("<title>Skipwave monitor</title>") && page.contains("common.js"), "{page}");
     let mut login = String::new();
     open(port, "/?token=0123456789abcdef").read_to_string(&mut login).unwrap();
     assert!(!login.contains("Set-Cookie"), "{login}");

@@ -1,0 +1,3 @@
+# Compared byte for byte by the tests; scripts must keep LF to run.
+crates/*/tests/golden/** -text
+*.sh text eol=lf
