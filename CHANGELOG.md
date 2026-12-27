@@ -5,6 +5,8 @@
 - the app's settings can turn the web UI off (`--ui-no-page`): no browser can
   open it then, on this computer or another. The app's own window still reads
   the modem through that port, on this computer only
+- the app with its window also for macOS (CoreAudio, as `Skipwave.app`) and in the
+  Linux downloads. Neither has been tried on the air yet
 
 ## Skipwave 1.5.0
 

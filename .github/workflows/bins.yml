@@ -45,11 +45,22 @@ jobs:
           tar -C smoke -xJf target/dist/*.tar.xz
           $q smoke/*/skipwave --version
           $q smoke/*/skipwave-monitor --version
+      - name: the app's window opens
+        if: matrix.target == 'x86_64-unknown-linux-gnu'
+        run: |
+          apt-get install -y --no-install-recommends xvfb xauth imagemagick libgl1 libgl1-mesa-dri libegl1 \
+            libx11-xcb1 libxcursor1 libxi6 libxkbcommon-x11-0 libxrandr2
+          xvfb-run -a -s '-screen 0 900x1000x24' sh -c '
+            smoke/*/skipwave-app & p=$!
+            sleep 10
+            import -window root target/dist/window-linux.png
+            kill $p'
       - uses: actions/upload-artifact@v4
         with:
           name: bins-${{ matrix.target }}
           path: |
             target/dist/*.tar.xz
+            target/dist/*.png
             target/dist/*.buildinfo
           if-no-files-found: error
 
@@ -72,10 +83,18 @@ jobs:
           smoke/*/skipwave --version
           smoke/*/skipwave-monitor --version
           smoke/*/skipwave-keygen --version
+      - name: the app's window opens
+        run: |
+          smoke/*/Skipwave.app/Contents/MacOS/skipwave-app & p=$!
+          sleep 10
+          screencapture -x "target/dist/window-${{ matrix.runner }}.png" || true
+          kill $p
       - uses: actions/upload-artifact@v4
         with:
           name: bins-${{ matrix.runner }}
           path: |
             target/dist/*.tar.xz
+            target/dist/*.zip
+            target/dist/*.png
             target/dist/*.buildinfo
           if-no-files-found: error

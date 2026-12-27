@@ -1,4 +1,4 @@
-//! The app's saved settings (app.json), turned into xara's options. On Linux they live in
+//! The app's saved settings (app.json), turned into xara's options. On Linux and macOS they live in
 //! ~/.config/skipwave, on Windows in %APPDATA%\skipwave (beside, never in, the command's skipwave.conf).
 
 use std::net::{SocketAddr, TcpStream, UdpSocket};
@@ -16,7 +16,7 @@ pub const MODES: [(&str, &str); 5] = [
 ];
 
 /// PTT methods xara has here. CM108/CM119 is by its /dev/hidraw* device on Linux and by its
-/// USB ids on Windows. PTT by a tone (Digirig Lite) is its own tick box, `tone_ptt`.
+/// USB ids on Windows and macOS. PTT by a tone (Digirig Lite) is its own tick box, `tone_ptt`.
 pub const PTTS: [(&str, &str); 5] = [
     ("vox", "VOX / CAT by the client"),
     ("rts", "Serial RTS"),
@@ -29,14 +29,18 @@ pub const PTTS: [(&str, &str); 5] = [
 pub const TONE_PTT: bool = cfg!(windows);
 
 /// The audio backend the app uses.
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 pub const AUDIO: &str = "pulse";
+#[cfg(target_os = "macos")]
+pub const AUDIO: &str = "coreaudio";
 #[cfg(windows)]
 pub const AUDIO: &str = "wasapi";
 
 pub fn backend() -> xara::audio::Backend {
-    #[cfg(not(windows))]
+    #[cfg(not(any(windows, target_os = "macos")))]
     return xara::audio::Backend::Pulse;
+    #[cfg(target_os = "macos")]
+    return xara::audio::Backend::CoreAudio;
     #[cfg(windows)]
     return xara::audio::Backend::Wasapi;
 }
@@ -61,7 +65,7 @@ pub struct Settings {
     pub asio_device: String,
     pub ptt: String,
     pub serial: String,
-    /// The CM108 / CM119 device: /dev/hidraw* on Linux, VID:PID[:GPIO] on Windows
+    /// The CM108 / CM119 device: /dev/hidraw* on Linux, VID:PID[:GPIO] on Windows and macOS
     pub hidraw: String,
     pub rigctld: String,
     /// PTT by a tone on the right channel (Digirig Lite) instead of `ptt`

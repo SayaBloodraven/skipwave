@@ -32,13 +32,17 @@ if [ -n "$registered" ]; then
     exit
 fi
 cargo build --manifest-path "$root/Cargo.toml" --locked --release --target "$target" -p xara
+# The app is its own workspace, so its window libraries stay out of the modem's build.
+cargo build --manifest-path "$root/app/Cargo.toml" --locked --release --target "$target"
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
 mkdir "$stage/$name"
 cp "$root/target/$target/release/skipwave" "$root/target/$target/release/skipwave-monitor" \
-    "$root/target/$target/release/skipwave-keygen" \
-    "$root/LICENSE" "$root/README.md" "$stage/$name/"
+    "$root/target/$target/release/skipwave-keygen" "$root/app/target/$target/release/skipwave-app" \
+    "$root/LICENSE" "$root/README.md" "$root/dist/README-linux.txt" "$stage/$name/"
 cp -r "$root/dist" "$stage/$name/"
+rm -r "$stage/$name/dist/windows" "$stage/$name/dist/macos" "$stage/$name"/dist/README-*.txt
+python3 "$root/scripts/third_party_notices.py" "$target" > "$stage/$name/THIRD-PARTY-NOTICES.txt"
 tar -C "$stage" --sort=name --owner=0 --group=0 --numeric-owner \
     --mtime="@$mtime" --mode=u+rwX,go+rX,go-w -cf - "$name" | xz -9 > "$out/$name.tar.xz"
 "$root/scripts/release_buildinfo.sh" > "$out/$name.buildinfo"

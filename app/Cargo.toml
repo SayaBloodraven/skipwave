@@ -1,5 +1,5 @@
 # The desktop app: the same Rust modem as the `xara` command, linked in through
-# crates/xara-ffi, with a window. Linux and Windows. After the NR5P fork's Linux app.
+# crates/xara-ffi, with a window. Windows, Linux and macOS. After the NR5P fork's Linux app.
 [package]
 name = "skipwave-app"
 version = "1.5.0"

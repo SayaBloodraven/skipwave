@@ -1,4 +1,4 @@
-# Skipwave app (Linux and Windows)
+# Skipwave app (Windows, Linux and macOS)
 
 An app for the skipwave modem: the same Rust modem as the `skipwave` command, linked in through
 `crates/xara-ffi`, with a window. After the NR5P fork's Linux app.
@@ -24,7 +24,7 @@ the same ports at the same time: the app says so if a port is taken.
 
 The app keeps its own settings in `app.json`, separate from the command's `skipwave.conf`:
 
-| | Linux | Windows |
+| | Linux, macOS | Windows |
 |---|---|---|
 | settings | `~/.config/skipwave/app.json` | `%APPDATA%\skipwave\app.json` |
 | web UI settings, debug log, recordings | `~/.local/state/skipwave` | `%LOCALAPPDATA%\skipwave\app` |
@@ -59,6 +59,8 @@ nothing reaches a transmitter:
 
 - **Linux**: a PipeWire / PulseAudio null sink, e.g.
   `pactl load-module module-null-sink sink_name=skipwave_out`; skipwave listens to its `.monitor`.
+- **macOS**: BlackHole. The first start asks to use the microphone: that is how macOS names
+  any audio input, the radio's too, and without it Skipwave hears only silence.
 - **Windows**: a virtual cable (VB-Audio Cable, VB-Matrix). With SDR software (Lyra, Thetis,
   SDR Console) between skipwave and the radio, turn on radio mode, pick the virtual cable the SDR
   program listens to, and set the audio delay (see the setup guide).
@@ -71,7 +73,7 @@ nothing reaches a transmitter:
   program: not the one your client uses for CAT.
 - **CM108 / CM119 GPIO**: USB sound cards with a PTT line (AIOC and many interfaces): on
   Linux by their `/dev/hidraw*` device (readable and writable by you: a udev rule, see
-  `dist/udev`), on Windows by their USB ids, VID:PID[:GPIO] in hex.
+  `dist/udev`), on Windows and macOS by their USB ids, VID:PID[:GPIO] in hex.
 - **rigctld**: hamlib's rigctld keys the radio over CAT (default 127.0.0.1:4532).
 - **PTT by tone (Windows)**: a tick box under radio mode, for the Digirig Lite: a tone on the
   right channel keys the radio while the modem plays on the left. It replaces the PTT list's

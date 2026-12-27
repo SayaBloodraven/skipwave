@@ -81,7 +81,7 @@ to transmit, add `--radio` and `--ptt` flags.
  - `skipwave-monitor`: passive VARA HF monitor (with web UI)
  - received data as text in the web UI's Received box: your links' text, and
    with `--monitor`, other stations' links and CQs
- - `skipwave-app`: the modem with a window, for Linux and Windows (see
+ - `skipwave-app`: the modem with a window, for Windows, Linux and macOS (see
    [app/README.md](app/README.md)); `crates/xara-ffi` embeds the modem in an
    app
 
@@ -133,8 +133,8 @@ installer; from 1.4 they are named `skipwave`:
  - `skipwave-VERSION-vendor.tar.xz`: the source's dependencies, for building
    offline. unpack it over the source; it adds `skipwave/vendor` and
    `skipwave/.cargo`.
- - `skipwave-VERSION-TARGET.tar.xz`: ready-built `skipwave`, `skipwave-monitor`
-   and `skipwave-keygen`. linux targets: `x86_64-unknown-linux-gnu` (64-bit PC),
+ - `skipwave-VERSION-TARGET.tar.xz`: ready-built `skipwave-app` (on macOS
+   `Skipwave.app`), `skipwave`, `skipwave-monitor` and `skipwave-keygen`. linux targets: `x86_64-unknown-linux-gnu` (64-bit PC),
    `aarch64-unknown-linux-gnu` (64-bit ARM, e.g. Raspberry Pi OS 64-bit) and
    `armv7-unknown-linux-gnueabihf` (32-bit armhf, Raspberry Pi 2 and later).
    macOS targets: `aarch64-apple-darwin` (Apple silicon) and

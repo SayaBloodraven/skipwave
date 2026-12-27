@@ -1,4 +1,4 @@
-//! Skipwave with a window, for Linux and Windows: the modem (crates/xara, through xara-ffi), its
+//! Skipwave with a window, for Windows, Linux and macOS: the modem (crates/xara, through xara-ffi), its
 //! settings, live status, received text and log. After the NR5P fork's Linux app.
 //!
 //! Tabs: Modem (live status, settings, start/stop), Web UI, Received and Log. Closing the
@@ -890,7 +890,7 @@ impl App {
                                     device_combo(ui, "serial", &mut s.serial, &ports, none);
                                     ui.end_row();
                                 }
-                                "cm108" if cfg!(windows) => {
+                                "cm108" if cfg!(any(windows, target_os = "macos")) => {
                                     ui.label("USB ids (VID:PID[:GPIO])");
                                     ui.add(egui::TextEdit::singleline(&mut s.hidraw).hint_text("0D8C:0012").desired_width(140.0));
                                     ui.end_row();
@@ -1649,18 +1649,25 @@ impl eframe::App for App {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 const VIRTUAL_NONE: &str = "No virtual device (make a PipeWire null sink)";
+#[cfg(target_os = "macos")]
+const VIRTUAL_NONE: &str = "No virtual device (install BlackHole)";
 #[cfg(windows)]
 const VIRTUAL_NONE: &str = "No virtual cable (install VB-Audio Cable or VB-Matrix)";
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+const VIRTUAL_NOTE: &str = "Without radio mode Skipwave only plays into a virtual device (BlackHole), so nothing \
+     reaches a transmitter.";
+#[cfg(not(any(windows, target_os = "macos")))]
 const VIRTUAL_NOTE: &str = "Without radio mode Skipwave only plays into a virtual device (a PipeWire null sink, e.g. \
      pactl load-module module-null-sink sink_name=skipwave_out), so nothing reaches a transmitter.";
 #[cfg(windows)]
 const VIRTUAL_NOTE: &str = "Without radio mode Skipwave only plays into a virtual cable (VB-Audio Cable, VB-Matrix), \
      so nothing reaches a transmitter. With SDR software (Lyra, Thetis, SDR Console) turn on radio mode and pick \
      the virtual cable the SDR program listens to.";
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+const FIREWALL: &str = "The macOS firewall may ask to let Skipwave accept connections.";
+#[cfg(not(any(windows, target_os = "macos")))]
 const FIREWALL: &str = "A firewall (ufw, firewalld) may need the ports opened.";
 #[cfg(windows)]
 const FIREWALL: &str = "Windows Firewall may ask to let Skipwave accept connections.";
@@ -1674,19 +1681,27 @@ fn serial_ports() -> Vec<String> {
     v
 }
 
-/// CM108 devices are typed in by USB ids on Windows.
-#[cfg(windows)]
+/// CM108 devices are typed in by USB ids on Windows and macOS.
+#[cfg(any(windows, target_os = "macos"))]
 fn hid_devices() -> Vec<String> {
     Vec::new()
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 fn hid_devices() -> Vec<String> {
     glob_dev("/dev", "hidraw")
 }
 
+/// Serial ports for PTT: the call-out devices, less the ones every Mac has.
+#[cfg(target_os = "macos")]
+fn serial_ports() -> Vec<String> {
+    let mut v = glob_dev("/dev", "cu.");
+    v.retain(|p| !["Bluetooth", "debug-console", "wlan-debug"].iter().any(|n| p.contains(n)));
+    v
+}
+
 /// Serial ports for PTT: the stable /dev/serial/by-id names first, then ttyUSB / ttyACM.
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 fn serial_ports() -> Vec<String> {
     let mut v: Vec<String> = std::fs::read_dir("/dev/serial/by-id")
         .map(|d| d.flatten().map(|e| e.path().to_string_lossy().into_owned()).collect())
@@ -1712,7 +1727,27 @@ fn glob_dev(dir: &str, prefix: &str) -> Vec<String> {
     v
 }
 
+/// `--write-icons DIR`: the icon as PNGs, for the macOS app bundle (scripts/release_bins_macos.sh).
+#[cfg(target_os = "macos")]
+fn write_icons(dir: &std::path::Path) -> std::io::Result<()> {
+    for size in [16u32, 32, 128, 256, 512] {
+        for (scale, tail) in [(1, ""), (2, "@2x")] {
+            let px = size * scale;
+            let png = icon::png(px, &icon::icon_rgba(px, true));
+            std::fs::write(dir.join(format!("icon_{size}x{size}{tail}.png")), png)?;
+        }
+    }
+    Ok(())
+}
+
 fn main() -> eframe::Result<()> {
+    #[cfg(target_os = "macos")]
+    if let [_, a, dir] = &std::env::args().collect::<Vec<_>>()[..] {
+        if a == "--write-icons" {
+            write_icons(std::path::Path::new(dir)).expect("write the icons");
+            return Ok(());
+        }
+    }
     let start = std::env::args()
         .any(|a| a == "--start" || matches!(a.trim_end_matches('/'), "skipwave://start" | "xara://start"));
     desktop::install();
