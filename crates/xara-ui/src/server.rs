@@ -72,6 +72,8 @@ pub struct Access {
     pub token: Option<String>,
     pub hosts: Vec<String>,
     pub settings: Option<Arc<Settings>>,
+    /// No web page: only the feed the app's own window reads, nothing for a browser.
+    pub no_page: bool,
 }
 
 struct Ctx {
@@ -514,6 +516,10 @@ fn route(mut s: TcpStream, r: &Request, joins: &Sender<Msg>, ctx: &Ctx) -> io::R
     }
     if !fetch_allowed(r) {
         return respond(&mut s, "403 Forbidden", "text/plain", b"cross-site request refused\n");
+    }
+    // A browser says where its websockets come from; the app's window does not.
+    if ctx.access.no_page && (r.path != "/ws" || r.header("origin").is_some()) {
+        return respond(&mut s, "403 Forbidden", "text/plain", b"The web page is turned off in Skipwave's settings.\n");
     }
     match r.path.as_str() {
         "/" | "/index.html" if r.param("token").is_some() => login(&mut s, r, ctx),

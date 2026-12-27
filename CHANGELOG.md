@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- the app's settings can turn the web UI off (`--ui-no-page`): no browser can
+  open it then, on this computer or another. The app's own window still reads
+  the modem through that port, on this computer only
+
 ## Skipwave 1.5.0
 
 - the waterfall's band lines bend to the station being received, as VARA's do,

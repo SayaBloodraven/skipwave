@@ -475,11 +475,12 @@ impl App {
                                 s.port,
                                 s.port + 1,
                                 s.kiss_port,
-                                s.ui_port
+                                if s.web_page { s.ui_port.to_string() } else { "off".into() }
                             ))
                             .weak(),
                         );
-                        if ui.link("Open the web UI").on_hover_text("The same, in your browser").clicked() {
+                        if s.web_page && ui.link("Open the web UI").on_hover_text("The same, in your browser").clicked()
+                        {
                             let _ = open::that(s.web_url());
                         }
                     });
@@ -957,7 +958,7 @@ impl App {
                              every line Skipwave logs, with the time. Both go to {}.",
                             if hf {
                                 "The Received tab always shows your own links. With this on it also decodes VARA HF traffic \
-                                 between other stations, like VARA's monitor, at the bandwidth VarAC sets for its monitor (500 Hz)                                  or else the modem's own; the Monitor tab (and the web UI) \
+                                 between other stations, like VARA's monitor, at the bandwidth VarAC sets for its monitor (500 Hz) or else the modem's own; the Monitor tab (and the web UI) \
                                  lists them too. Answering stations show as #hash unless their call is listed, separated by \
                                  spaces."
                             } else {
@@ -970,7 +971,11 @@ impl App {
 
                 section(ui, "Clients", |ui| {
                     ui.checkbox(&mut s.lan, "Accept clients on the local network");
-                    ui.checkbox(&mut s.ui_control, "Web UI can control the radio");
+                    ui.checkbox(&mut s.web_page, "Web UI (this modem's page in a browser)").on_hover_text(
+                        "Off, no browser can open it, on this computer or another. This window still reads the modem \
+                         through the web UI port, on this computer only.",
+                    );
+                    ui.add_enabled(s.web_page, egui::Checkbox::new(&mut s.ui_control, "Web UI can control the radio"));
                     egui::Grid::new("ports").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
                         ui.label("VARA command port (data is +1)");
                         ui.add(egui::DragValue::new(&mut s.port).range(1024..=65000));
@@ -990,7 +995,7 @@ impl App {
                         });
                         note(
                             ui,
-                            "VarAC's monitor gets BUSY and every VARA frame heard from this modem, so no second VARA is needed. \n                             In VarAC, set the VARA monitor path to skipwave-monitor.exe (beside this app): started by VarAC, it \n                             only waits until VarAC quits. Close any VARA monitor that is still running.",
+                            "VarAC's monitor gets BUSY and every VARA frame heard from this modem, so no second VARA is needed. In VarAC, set the VARA monitor path to skipwave-monitor.exe (beside this app): started by VarAC, it only waits until VarAC quits. Close any VARA monitor that is still running.",
                         );
                     }
                 });

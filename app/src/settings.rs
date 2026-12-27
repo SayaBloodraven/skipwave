@@ -77,6 +77,8 @@ pub struct Settings {
     pub vara_monitor_port: u16,
     pub ui_port: u16,
     pub lan: bool,
+    /// Off: no browser can open the web UI; this window's own feed stays.
+    pub web_page: bool,
     pub ui_control: bool,
     pub monitor: bool,
     pub monitor_calls: String,
@@ -119,6 +121,7 @@ impl Default for Settings {
             vara_monitor_port: 8350,
             ui_port: 8080,
             lan: false,
+            web_page: true,
             ui_control: false,
             monitor: false,
             monitor_calls: String::new(),
@@ -292,8 +295,11 @@ impl Settings {
         if self.vara_monitor && self.is_hf() {
             a.extend(["--vara-monitor-port".into(), self.vara_monitor_port.to_string()]);
         }
-        a.extend(["--ui-port".into(), self.ui_port.to_string(), "--ui-addr".into(), bind.into()]);
-        if self.ui_control {
+        let ui_bind = if self.web_page { bind } else { "127.0.0.1" };
+        a.extend(["--ui-port".into(), self.ui_port.to_string(), "--ui-addr".into(), ui_bind.into()]);
+        if !self.web_page {
+            a.push("--ui-no-page".into());
+        } else if self.ui_control {
             a.extend(["--ui-control".into(), "--ui-token".into(), self.ui_token.clone()]);
         }
         if self.monitor && self.is_hf() {
@@ -399,6 +405,20 @@ mod tests {
         assert!(
             has(["--audio", AUDIO]) && has(["--capture", "VBMatrix Out 1"]) && has(["--playback", "VBMatrix In 1"])
         );
+    }
+
+    /// Without the web page the window's feed stays, on this computer only and with no token.
+    #[test]
+    fn the_web_page_can_be_off() {
+        let s = Settings { lan: true, ui_control: true, ui_token: "token-1234".into(), ..Default::default() };
+        let has = |a: &[String], x: &str| a.iter().any(|y| y == x);
+        let addr = |a: &[String]| a[a.iter().position(|x| x == "--ui-addr").unwrap() + 1].clone();
+        let on = s.arguments();
+        assert!(!has(&on, "--ui-no-page") && has(&on, "--ui-control") && addr(&on) == "0.0.0.0");
+        let off = Settings { web_page: false, ..s }.arguments();
+        assert!(has(&off, "--ui-no-page") && has(&off, "--ui-port") && addr(&off) == "127.0.0.1");
+        assert!(!has(&off, "--ui-control") && !has(&off, "--ui-token"));
+        assert!(serde_json::from_str::<Settings>("{}").unwrap().web_page, "on for settings saved before it");
     }
 
     #[test]

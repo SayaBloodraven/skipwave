@@ -59,6 +59,7 @@ struct Args {
     quiet: bool,
     ui: UiArgs,
     ui_control: bool,
+    ui_no_page: bool,
     ui_token: Option<String>,
     state_dir: Option<String>,
     registered: bool,
@@ -105,6 +106,7 @@ fn defaults() -> Args {
         quiet: false,
         ui: UiArgs::default(),
         ui_control: false,
+        ui_no_page: false,
         ui_token: None,
         state_dir: None,
         registered: false,
@@ -172,6 +174,7 @@ fn take(a: &mut Args, k: &str, mut v: impl FnMut() -> Result<String, String>) ->
         "--drive-db" => a.drive_db = finite(k, &v()?)?,
         "--quiet" => a.quiet = true,
         "--ui-control" => a.ui_control = true,
+        "--ui-no-page" => a.ui_no_page = true,
         "--ui-token" => {
             let t = v()?;
             if !valid_token(&t) {
@@ -236,6 +239,10 @@ fn build(argv: &[String], saved: &Pairs) -> Result<Args, String> {
             return Err(format!("unknown setting {k}"));
         }
         take(&mut a, &format!("--{k}"), || Ok(v.clone()))?;
+    }
+    // Off wins, whatever skipwave.conf still says of the page.
+    if a.ui_no_page {
+        (a.ui_control, a.ui_token) = (false, None);
     }
     if !a.list_devices {
         check(&a)?;
@@ -617,10 +624,15 @@ fn serve<M: Modem>(
                 token: token.clone(),
                 hosts: a.ui.hosts.clone(),
                 settings: Some(settings),
+                no_page: a.ui_no_page,
             };
             *crate::lock(&APP_CONTROLS) = Some(feed.controller());
             let ui = UiServer::bind(a.ui.addr(), p, feed, info, access)?;
-            say!("UI http://{}/", ui.addr);
+            if a.ui_no_page {
+                say!("UI page off: port {} serves the app's window only", ui.addr.port());
+            } else {
+                say!("UI http://{}/", ui.addr);
+            }
             if let (true, Some(t)) = (a.ui_control, token) {
                 crate::log::console(format_args!(
                     "UI controls enabled at http://{}/?token={t}: Tune keys the transmitter",
@@ -1296,6 +1308,15 @@ mod tests {
         assert!(make_state_dir(&d).unwrap().is_some_and(|w| w.contains("775")));
         assert_eq!(mode(&d), 0o775);
         std::fs::remove_dir_all(&top).unwrap();
+    }
+
+    #[test]
+    fn no_page_means_no_controls_either() {
+        let base = "--call N2CALL --capture c --playback p --ui-port 8080 --ui-control --ui-token given-token-1";
+        let on = parse(&argv(base)).unwrap().unwrap();
+        assert!(on.ui_control && !on.ui_no_page);
+        let off = parse(&argv(&format!("{base} --ui-no-page"))).unwrap().unwrap();
+        assert_eq!((off.ui.port, off.ui_no_page, off.ui_control, off.ui_token), (Some(8080), true, false, None));
     }
 
     #[test]

@@ -166,6 +166,7 @@ installer; from 1.4 they are named `skipwave`:
     --ui-host NAME          accept as HTTP Host for UI (repeatable)
     --ui-token T            UI token (default: random)
     --ui-control            DANGER: remote token-holders can key radio
+    --ui-no-page            no web page: the port serves the app's window only
     --state-dir DIR         web UI settings storage (default: set by systemd)
 
     --addr A                KISS/command address (default: 127.0.0.1)

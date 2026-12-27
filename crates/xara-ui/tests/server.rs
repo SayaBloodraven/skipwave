@@ -531,3 +531,27 @@ fn fragmented_commands_and_protocol_errors() {
     };
     assert_eq!(close, (ws::CLOSE, 1002u16.to_be_bytes().to_vec()));
 }
+
+/// Without the page a browser gets nothing, not even the feed; the app's window, which sends no
+/// Origin, still gets its feed.
+#[test]
+fn without_the_page_only_the_apps_window_is_served() {
+    let (t, addr) = start_with(Access { no_page: true, ..Access::default() });
+    for path in ["/", "/index.html", "/?token=x", "/app.js", "/style.css", "/common.js", "/stream", "/nothing"] {
+        let (head, body) = get(addr, &format!("GET {path} HTTP/1.1"));
+        assert_eq!(head, "HTTP/1.1 403 Forbidden", "{path}");
+        assert!(body.contains("turned off"), "{path}: {body}");
+    }
+    let mut s = open(
+        addr,
+        &format!(
+            "GET /ws HTTP/1.1\r\nOrigin: http://{addr}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\
+             Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13"
+        ),
+    );
+    assert!(head_of(&mut s).starts_with("HTTP/1.1 403"));
+    let (mut s, _) = upgrade(addr, "");
+    let hello = message(&mut s);
+    assert_eq!((hello["t"] == "hello", hello["control"].as_bool()), (true, Some(false)));
+    drop(t);
+}

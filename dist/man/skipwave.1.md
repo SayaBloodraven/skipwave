@@ -126,6 +126,11 @@ along with KISS for applications such as Pat. See the README for full details.
 :   **DANGER** allows a remote web user with the UI token to key the radio,
     make config changes, and generally ruin your day. Be careful when allowing.
 
+**--ui-no-page**
+
+:   No web page: **--ui-port** serves only the desktop app's own window, and
+    **--ui-control** is ignored.
+
 **--state-dir** *DIR*
 
 :   Where to keep settings saved from the web UI. Defaults to
