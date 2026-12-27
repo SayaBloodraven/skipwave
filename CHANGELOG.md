@@ -15,6 +15,9 @@
   waterfall and readings in its window
 - telemetry: the status message has "following", whether a station is being
   received at the "afc" offset now
+- the app window and the web page are asked "still there?" by the clock, not by
+  counting updates: on a badly slowed computer the question could come too late
+  and a live window be dropped, to connect again a second later
 
 ## Skipwave 1.4.21
 
